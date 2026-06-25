@@ -1,0 +1,23 @@
+# deps
+node_modules/
+**/node_modules/
+.venv/
+**/__pycache__/
+*.egg-info/
+
+# build
+dist/
+build/
+*.tsbuildinfo
+
+# env
+.env
+.env.local
+**/.env
+
+# logs / runtime
+*.log
+.DS_Store
+
+# data
+infra/data/

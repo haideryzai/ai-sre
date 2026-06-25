@@ -1,0 +1,44 @@
+import express from 'express';
+import cors from 'cors';
+import { pinoHttp } from 'pino-http';
+import { logger } from './config/logger.js';
+import { errorHandler, notFoundHandler } from './middleware/error.js';
+import { authRouter } from './auth/routes.js';
+import { orgsRouter } from './orgs/routes.js';
+import { serversRouter } from './servers/routes.js';
+import { agentsRouter } from './agents/routes.js';
+import { investigationsRouter } from './investigations/routes.js';
+import { metricsRouter } from './metrics/routes.js';
+import { auditRouter } from './audit/routes.js';
+import { actionsRouter } from './actions/routes.js';
+import { policiesRouter } from './policies/routes.js';
+import { internalRouter } from './internal/routes.js';
+
+export function createApp() {
+  const app = express();
+
+  app.use(cors());
+  app.use(express.json({ limit: '1mb' }));
+  app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/health' } }));
+
+  app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+
+  // Public + user routes
+  app.use(authRouter);
+  app.use(orgsRouter);
+  app.use(serversRouter);
+  app.use(agentsRouter);
+  app.use(investigationsRouter);
+  app.use(metricsRouter);
+  app.use(auditRouter);
+  app.use(actionsRouter);
+  app.use(policiesRouter);
+
+  // Service-to-service (Agent Engine only)
+  app.use(internalRouter);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

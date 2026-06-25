@@ -1,0 +1,180 @@
+import type { ColumnType, Generated } from 'kysely';
+import type {
+  Role,
+  ProposalStatus,
+  InvestigationStatus,
+  ServerStatus,
+} from '@aiops/shared';
+
+/**
+ * Kysely database interface. Mirrors infra migrations in src/db/migrations.
+ * `Generated<T>` = DB-populated on insert; `ColumnType<Select, Insert, Update>`
+ * marks created_at as read-only after insert.
+ */
+
+type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = ColumnType<any, string, string>;
+
+export interface OrganizationsTable {
+  id: Generated<string>;
+  name: string;
+  created_at: Generated<Timestamp>;
+}
+
+export interface UsersTable {
+  id: Generated<string>;
+  email: string;
+  password_hash: string;
+  created_at: Generated<Timestamp>;
+}
+
+export interface MembershipsTable {
+  id: Generated<string>;
+  org_id: string;
+  user_id: string;
+  role: Role;
+  created_at: Generated<Timestamp>;
+}
+
+export interface ServersTable {
+  id: Generated<string>;
+  org_id: string;
+  name: string;
+  hostname: string | null;
+  status: ColumnType<ServerStatus, ServerStatus | undefined, ServerStatus>;
+  last_seen_at: Timestamp | null;
+  labels: Json;
+  created_at: Generated<Timestamp>;
+}
+
+export interface AgentCredentialsTable {
+  id: Generated<string>;
+  server_id: string;
+  client_id: string;
+  secret_hash: string;
+  enrollment_token_hash: string | null;
+  enrolled_at: Timestamp | null;
+  revoked_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+}
+
+export interface InvestigationsTable {
+  id: Generated<string>;
+  org_id: string;
+  user_id: string;
+  question: string;
+  scope: Json;
+  status: ColumnType<InvestigationStatus, InvestigationStatus | undefined, InvestigationStatus>;
+  summary: string | null;
+  created_at: Generated<Timestamp>;
+}
+
+export interface InvestigationStepsTable {
+  id: Generated<string>;
+  investigation_id: string;
+  type: string;
+  content: Json;
+  created_at: Generated<Timestamp>;
+}
+
+export interface ToolCallsTable {
+  id: Generated<string>;
+  investigation_id: string;
+  tool: string;
+  args: Json;
+  result: Json | null;
+  ms: number | null;
+  created_at: Generated<Timestamp>;
+}
+
+export interface IncidentsTable {
+  id: Generated<string>;
+  org_id: string;
+  title: string;
+  severity: string;
+  status: string;
+  root_cause: string | null;
+  investigation_id: string | null;
+  created_at: Generated<Timestamp>;
+}
+
+export interface RemediationProposalsTable {
+  id: Generated<string>;
+  org_id: string;
+  investigation_id: string;
+  action: string;
+  target: Json;
+  confidence: number | null;
+  rationale: string | null;
+  status: ColumnType<ProposalStatus, ProposalStatus | undefined, ProposalStatus>;
+  created_at: Generated<Timestamp>;
+}
+
+export interface ActionExecutionsTable {
+  id: Generated<string>;
+  proposal_id: string;
+  executed_by: string | null;
+  server_id: string;
+  result: Json | null;
+  status: string;
+  started_at: Generated<Timestamp>;
+  finished_at: Timestamp | null;
+}
+
+export interface ActionPoliciesTable {
+  id: Generated<string>;
+  org_id: string;
+  role: Role;
+  action: string;
+  allow: boolean;
+  created_at: Generated<Timestamp>;
+}
+
+export interface AuditLogsTable {
+  id: Generated<string>;
+  org_id: string | null;
+  actor_type: string; // user | agent | system
+  actor_id: string | null;
+  action: string;
+  target: Json;
+  metadata: Json;
+  created_at: Generated<Timestamp>;
+}
+
+export interface ApiKeysTable {
+  id: Generated<string>;
+  org_id: string;
+  name: string;
+  key_hash: string;
+  scopes: Json;
+  created_at: Generated<Timestamp>;
+  revoked_at: Timestamp | null;
+}
+
+export interface RefreshTokensTable {
+  id: Generated<string>;
+  user_id: string;
+  token_hash: string;
+  expires_at: Timestamp;
+  revoked_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+}
+
+export interface Database {
+  organizations: OrganizationsTable;
+  users: UsersTable;
+  memberships: MembershipsTable;
+  servers: ServersTable;
+  agent_credentials: AgentCredentialsTable;
+  investigations: InvestigationsTable;
+  investigation_steps: InvestigationStepsTable;
+  tool_calls: ToolCallsTable;
+  incidents: IncidentsTable;
+  remediation_proposals: RemediationProposalsTable;
+  action_executions: ActionExecutionsTable;
+  action_policies: ActionPoliciesTable;
+  audit_logs: AuditLogsTable;
+  api_keys: ApiKeysTable;
+  refresh_tokens: RefreshTokensTable;
+}

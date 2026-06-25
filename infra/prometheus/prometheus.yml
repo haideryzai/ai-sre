@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Remote Agents expose node + container metrics here. In dev, point at a
+  # sample target; in prod these are discovered per enrolled server.
+  - job_name: remote-agents
+    static_configs:
+      - targets: []
+        labels:
+          source: remote-agent
