@@ -1,4 +1,10 @@
+import type { Kysely, Transaction } from 'kysely';
 import { db } from '../config/db.js';
+import type { Database } from '../db/types.js';
+
+/** A Kysely instance or an open transaction — lets callers write audit rows
+ *  inside the same transaction so FK targets created in that tx are visible. */
+export type Executor = Kysely<Database> | Transaction<Database>;
 
 export interface AuditEntry {
   org_id?: string | null;
@@ -10,8 +16,8 @@ export interface AuditEntry {
 }
 
 /** Append-only audit write. Never updated or deleted (README §7.3). */
-export async function writeAudit(entry: AuditEntry): Promise<void> {
-  await db
+export async function writeAudit(entry: AuditEntry, executor: Executor = db): Promise<void> {
+  await executor
     .insertInto('audit_logs')
     .values({
       org_id: entry.org_id ?? null,

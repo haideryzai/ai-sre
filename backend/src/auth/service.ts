@@ -70,13 +70,16 @@ export async function register(input: {
       })
       .execute();
 
-    await writeAudit({
-      org_id: org.id,
-      actor_type: 'user',
-      actor_id: user.id,
-      action: 'org.created',
-      target: { org_id: org.id },
-    });
+    await writeAudit(
+      {
+        org_id: org.id,
+        actor_type: 'user',
+        actor_id: user.id,
+        action: 'org.created',
+        target: { org_id: org.id },
+      },
+      tx,
+    );
 
     return {
       access_token,

@@ -31,7 +31,7 @@ services:
       - "9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./data/prometheus:/prometheus
+      - prometheus_data:/prometheus
 
   loki:
     image: grafana/loki:latest
@@ -40,7 +40,7 @@ services:
     command: ["-config.file=/etc/loki/loki.yml"]
     volumes:
       - ./loki/loki.yml:/etc/loki/loki.yml:ro
-      - ./data/loki:/loki
+      - loki_data:/loki
 
   grafana:
     image: grafana/grafana:latest
@@ -52,7 +52,12 @@ services:
       GF_SECURITY_ALLOW_EMBEDDING: "true"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./data/grafana:/var/lib/grafana
+      - grafana_data:/var/lib/grafana
     depends_on:
       - prometheus
       - loki
+
+volumes:
+  prometheus_data:
+  loki_data:
+  grafana_data:
