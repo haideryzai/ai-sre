@@ -4,6 +4,7 @@ import { badRequest, conflict, unauthorized } from '../lib/errors.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { signAccess, newRefreshToken, hashToken } from './jwt.js';
 import { writeAudit } from '../audit/service.js';
+import { mirrorLocalServersForOrg } from '../servers/service.js';
 import type { Role } from '@aiops/shared';
 
 export interface TokenPair {
@@ -58,6 +59,10 @@ export async function register(input: {
       .insertInto('memberships')
       .values({ org_id: org.id, user_id: user.id, role: 'owner' })
       .execute();
+
+    // Self-hosted installs expose the box they run on to every org, so a new
+    // sign-up sees the already-connected local agent instead of an empty list.
+    await mirrorLocalServersForOrg(tx, org.id);
 
     const access_token = signAccess({ sub: user.id, org_id: org.id, role: 'owner' });
     const { token: refresh_token, hash } = newRefreshToken();

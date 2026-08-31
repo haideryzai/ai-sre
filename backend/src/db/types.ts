@@ -45,6 +45,9 @@ export interface ServersTable {
   status: ColumnType<ServerStatus, ServerStatus | undefined, ServerStatus>;
   last_seen_at: Timestamp | null;
   labels: Json;
+  // Set on rows that mirror another org's view of the same physical machine.
+  // The referenced row owns the agent credentials and the WebSocket.
+  agent_ref: string | null;
   created_at: Generated<Timestamp>;
 }
 

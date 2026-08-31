@@ -35,7 +35,10 @@ internalRouter.post(
     if (!isReadAction(tool)) {
       throw forbidden(`'${tool}' is mutating; route it through a remediation proposal`);
     }
-    const result = await agentGateway.dispatch(server_id, tool, args);
+    // A mirror row has no socket of its own — dispatch to the row that owns the
+    // agent connection.
+    const target = await servers.physicalServerId(server_id);
+    const result = await agentGateway.dispatch(target, tool, args);
     await writeAudit({
       actor_type: 'agent',
       action: 'tool.dispatched',

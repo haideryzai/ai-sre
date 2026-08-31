@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
+import { sql, type Transaction } from 'kysely';
 import { db } from '../config/db.js';
+import type { Database } from '../db/types.js';
 import { hashToken } from '../auth/jwt.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { badRequest, conflict, notFound, unauthorized } from '../lib/errors.js';
@@ -79,20 +81,21 @@ export async function createServer(
  * through the frontend proxy.
  */
 export async function bootstrapLocal(input: { name: string; hostname?: string }) {
-  const org = await db
+  const orgs = await db
     .selectFrom('organizations')
     .select(['id'])
     .orderBy('created_at', 'asc')
-    .executeTakeFirst();
+    .execute();
   // Nothing to attach to until someone registers: the org is created by the
   // first sign-up. The agent retries until then.
-  if (!org) throw conflict('No organization yet — register the first user first');
+  if (orgs.length === 0) throw conflict('No organization yet — register the first user first');
 
-  const existing = await db
+  const primary = await db
     .selectFrom('servers')
-    .select(['id'])
-    .where('org_id', '=', org.id)
-    .where('name', '=', input.name)
+    .select(['id', 'org_id'])
+    .where('agent_ref', 'is', null)
+    .where(sql<boolean>`labels->>'local' = 'true'`)
+    .orderBy('created_at', 'asc')
     .executeTakeFirst();
 
   const clientId = `agt_${crypto.randomBytes(12).toString('hex')}`;
@@ -100,12 +103,13 @@ export async function bootstrapLocal(input: { name: string; hostname?: string })
   const secretHash = await hashPassword(clientSecret);
 
   const serverId = await db.transaction().execute(async (tx) => {
-    let id = existing?.id;
+    let id = primary?.id;
+    const ownerOrg = primary?.org_id ?? orgs[0]!.id;
     if (!id) {
       const created = await tx
         .insertInto('servers')
         .values({
-          org_id: org.id,
+          org_id: ownerOrg,
           name: input.name,
           hostname: input.hostname ?? null,
           labels: JSON.stringify({ local: true }),
@@ -113,7 +117,14 @@ export async function bootstrapLocal(input: { name: string; hostname?: string })
         .returning(['id'])
         .executeTakeFirstOrThrow();
       id = created.id;
+    } else {
+      await tx
+        .updateTable('servers')
+        .set({ name: input.name, hostname: input.hostname ?? null })
+        .where('id', '=', id)
+        .execute();
     }
+
     // Credentials are rotated on every bootstrap, so an agent that lost its
     // state file recovers by restarting instead of needing a new server row.
     await tx.deleteFrom('agent_credentials').where('server_id', '=', id).execute();
@@ -127,12 +138,24 @@ export async function bootstrapLocal(input: { name: string; hostname?: string })
         enrolled_at: new Date(),
       })
       .execute();
+
+    // Every other org gets a mirror row, so this box is visible from whichever
+    // account the operator signs in with.
+    for (const org of orgs) {
+      if (org.id === ownerOrg) continue;
+      await mirrorLocalServer(tx, org.id, {
+        id,
+        name: input.name,
+        hostname: input.hostname ?? null,
+      });
+    }
+
     await writeAudit(
       {
-        org_id: org.id,
+        org_id: ownerOrg,
         actor_type: 'agent',
         actor_id: id,
-        action: existing ? 'agent.rebootstrapped' : 'agent.bootstrapped',
+        action: primary ? 'agent.rebootstrapped' : 'agent.bootstrapped',
         target: { server_id: id },
         metadata: { name: input.name, hostname: input.hostname },
       },
@@ -141,7 +164,65 @@ export async function bootstrapLocal(input: { name: string; hostname?: string })
     return id;
   });
 
-  return { client_id: clientId, client_secret: clientSecret, server_id: serverId, org_id: org.id };
+  const org = primary?.org_id ?? orgs[0]!.id;
+  return { client_id: clientId, client_secret: clientSecret, server_id: serverId, org_id: org };
+}
+
+type Executor = typeof db | Transaction<Database>;
+
+/** Insert one org's view of a physical server, unless it already has one. */
+async function mirrorLocalServer(
+  tx: Executor,
+  orgId: string,
+  physical: { id: string; name: string; hostname: string | null },
+): Promise<void> {
+  const existing = await tx
+    .selectFrom('servers')
+    .select(['id'])
+    .where('org_id', '=', orgId)
+    .where('agent_ref', '=', physical.id)
+    .executeTakeFirst();
+  if (existing) return;
+  await tx
+    .insertInto('servers')
+    .values({
+      org_id: orgId,
+      name: physical.name,
+      hostname: physical.hostname,
+      agent_ref: physical.id,
+      labels: JSON.stringify({ local: true }),
+    })
+    .execute();
+}
+
+/**
+ * Give a freshly created org its view of every locally-registered machine.
+ * Called from register() so a second sign-up does not land on an empty
+ * dashboard while an agent is already connected.
+ */
+export async function mirrorLocalServersForOrg(tx: Executor, orgId: string): Promise<void> {
+  const physicals = await tx
+    .selectFrom('servers')
+    .select(['id', 'name', 'hostname'])
+    .where('agent_ref', 'is', null)
+    .where(sql<boolean>`labels->>'local' = 'true'`)
+    .execute();
+  for (const p of physicals) {
+    await mirrorLocalServer(tx, orgId, p);
+  }
+}
+
+/**
+ * Resolve a server row to the row that actually holds the agent connection.
+ * Mirrors have no credentials and no socket of their own.
+ */
+export async function physicalServerId(serverId: string): Promise<string> {
+  const row = await db
+    .selectFrom('servers')
+    .select(['agent_ref'])
+    .where('id', '=', serverId)
+    .executeTakeFirst();
+  return row?.agent_ref ?? serverId;
 }
 
 /**
@@ -206,10 +287,11 @@ export async function verifyClient(clientId: string, clientSecret: string) {
   return { server_id: cred.server_id, org_id: cred.org_id, client_id: clientId };
 }
 
+/** Update a physical server's liveness, plus every org's mirror of it. */
 export async function markSeen(serverId: string, status: 'healthy' | 'offline' = 'healthy') {
   await db
     .updateTable('servers')
     .set({ last_seen_at: new Date(), status })
-    .where('id', '=', serverId)
+    .where((eb) => eb.or([eb('id', '=', serverId), eb('agent_ref', '=', serverId)]))
     .execute();
 }

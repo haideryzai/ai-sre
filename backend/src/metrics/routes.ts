@@ -30,8 +30,11 @@ metricsRouter.get(
   requirePermission('servers:read'),
   asyncHandler(async (req, res) => {
     const server = await getServer(req.auth!.orgId, req.params.id);
+    // Series are labelled with the physical server_id; a mirror row must query
+    // under the id of the row that owns the agent.
+    const seriesId = server.agent_ref ?? server.id;
     const { query, start, end, step } = querySchema.parse(req.query);
-    const params = new URLSearchParams({ query: scopeQuery(query, server.id) });
+    const params = new URLSearchParams({ query: scopeQuery(query, seriesId) });
     const endpoint = start && end ? 'query_range' : 'query';
     if (start && end) {
       params.set('start', start);
@@ -52,8 +55,9 @@ metricsRouter.get(
   requirePermission('servers:read'),
   asyncHandler(async (req, res) => {
     const server = await getServer(req.auth!.orgId, req.params.id);
+    const seriesId = server.agent_ref ?? server.id;
     const { query, start, end } = querySchema.parse(req.query);
-    const params = new URLSearchParams({ query: scopeLogQuery(query, server.id), limit: '200' });
+    const params = new URLSearchParams({ query: scopeLogQuery(query, seriesId), limit: '200' });
     if (start) params.set('start', start);
     if (end) params.set('end', end);
     const resp = await fetch(`${env.LOKI_URL}/loki/api/v1/query_range?${params}`);

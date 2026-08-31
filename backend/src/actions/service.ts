@@ -4,6 +4,7 @@ import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { writeAudit } from '../audit/service.js';
 import { isActionAllowed } from '../policies/service.js';
 import { agentGateway } from '../agents/gateway.js';
+import { physicalServerId } from '../servers/service.js';
 import type { AuthContext } from '../middleware/types.js';
 
 export async function listPending(orgId: string) {
@@ -74,7 +75,8 @@ export async function approve(auth: AuthContext, id: string) {
   try {
     const { action, ...args } = proposal.target as Record<string, unknown>;
     void action;
-    const result = await agentGateway.dispatch(serverId, proposal.action as ActionName, args);
+    const target = await physicalServerId(serverId);
+    const result = await agentGateway.dispatch(target, proposal.action as ActionName, args);
     await db
       .updateTable('action_executions')
       .set({ status: result.ok ? 'succeeded' : 'failed', result: JSON.stringify(result), finished_at: new Date() })
