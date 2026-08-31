@@ -29,6 +29,9 @@ services:
     image: prom/prometheus:latest
     ports:
       - "9090:9090"
+    # Lets the remote-agents scrape job reach an agent running on the host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus_data:/prometheus

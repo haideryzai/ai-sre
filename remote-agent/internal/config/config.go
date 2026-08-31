@@ -1,0 +1,121 @@
+// Package config loads agent configuration from flags and environment, and
+// persists durable enrollment credentials to a state file.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Config is the resolved runtime configuration of the agent.
+type Config struct {
+	BackendURL  string   // e.g. http://localhost:4000
+	LokiURL     string   // e.g. http://localhost:3100 ("" disables log shipping)
+	EnrollToken string   // one-time token, only needed on first run
+	StatePath   string   // where durable credentials live
+	MetricsAddr string   // listen address for the Prometheus scrape endpoint
+	LogPaths    []string // files/globs the agent may read and ship
+	Hostname    string
+}
+
+// State is the durable, on-disk credential set written after enrollment.
+type State struct {
+	ServerID     string `json:"server_id"`
+	OrgID        string `json:"org_id"`
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
+}
+
+const defaultLogPaths = "/var/log/syslog,/var/log/nginx/*.log"
+
+// Load resolves configuration; flags win over environment.
+func Load(args []string) (*Config, error) {
+	fs := flag.NewFlagSet("aiops-agent", flag.ContinueOnError)
+	c := &Config{}
+	fs.StringVar(&c.BackendURL, "backend-url", env("AIOPS_BACKEND_URL", "http://localhost:4000"), "backend base URL")
+	fs.StringVar(&c.LokiURL, "loki-url", env("AIOPS_LOKI_URL", "http://localhost:3100"), "Loki base URL (empty disables log shipping)")
+	fs.StringVar(&c.EnrollToken, "enroll-token", env("AIOPS_ENROLL_TOKEN", ""), "one-time enrollment token (first run only)")
+	fs.StringVar(&c.StatePath, "state", env("AIOPS_STATE_PATH", defaultStatePath()), "path to the credential state file")
+	fs.StringVar(&c.MetricsAddr, "metrics-addr", env("AIOPS_METRICS_ADDR", ":9101"), "listen address for /metrics")
+	logPaths := fs.String("log-paths", env("AIOPS_LOG_PATHS", defaultLogPaths), "comma-separated log files/globs the agent may read")
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+
+	c.BackendURL = strings.TrimRight(c.BackendURL, "/")
+	c.LokiURL = strings.TrimRight(c.LokiURL, "/")
+	for _, p := range strings.Split(*logPaths, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			c.LogPaths = append(c.LogPaths, p)
+		}
+	}
+	c.Hostname, _ = os.Hostname()
+	if c.BackendURL == "" {
+		return nil, errors.New("backend-url is required")
+	}
+	return c, nil
+}
+
+// WebSocketURL is the command-channel endpoint derived from BackendURL.
+func (c *Config) WebSocketURL(token string) string {
+	ws := strings.Replace(strings.Replace(c.BackendURL, "https://", "wss://", 1), "http://", "ws://", 1)
+	return fmt.Sprintf("%s/agents/connect?token=%s", ws, token)
+}
+
+// LoadState reads persisted credentials. A missing file is not an error.
+func LoadState(path string) (*State, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var s State
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil, fmt.Errorf("state file %s is corrupt: %w", path, err)
+	}
+	if s.ClientID == "" || s.ClientSecret == "" {
+		return nil, nil
+	}
+	return &s, nil
+}
+
+// SaveState writes credentials with owner-only permissions.
+func SaveState(path string, s *State) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func defaultStatePath() string {
+	if os.Geteuid() == 0 {
+		return "/etc/aiops-agent/agent.json"
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "agent-state.json"
+	}
+	return filepath.Join(home, ".config", "aiops-agent", "agent.json")
+}
+
+func env(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}

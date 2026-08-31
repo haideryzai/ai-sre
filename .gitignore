@@ -21,3 +21,7 @@ build/
 
 # data
 infra/data/
+
+# remote agent
+remote-agent/aiops-agent
+agent-state.json
