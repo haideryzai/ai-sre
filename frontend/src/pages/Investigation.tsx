@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, streamSse } from '../lib/api';
-import type { Investigation, StreamEvent } from '../types';
+import type { Investigation, Server, StreamEvent } from '../types';
 
 type TimelineItem =
   | { kind: 'step'; node: string; status: 'running' | 'done' }
@@ -16,7 +16,7 @@ export default function InvestigationPage() {
   const qc = useQueryClient();
 
   const [question, setQuestion] = useState('');
-  const [serverId, setServerId] = useState('srv_demo');
+  const [serverId, setServerId] = useState('');
   const [running, setRunning] = useState(false);
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
   const [answer, setAnswer] = useState('');
@@ -24,6 +24,19 @@ export default function InvestigationPage() {
   const [meta, setMeta] = useState<Investigation | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  const servers = useQuery({
+    queryKey: ['servers'],
+    queryFn: () => api<Server[]>('/servers'),
+  });
+
+  // Default the scope to this host's agent (labelled local by the self-hosted
+  // bootstrap), falling back to whatever server was connected first.
+  useEffect(() => {
+    if (serverId || !servers.data?.length) return;
+    const local = servers.data.find((s) => s.labels?.local);
+    setServerId((local ?? servers.data[0]).id);
+  }, [servers.data, serverId]);
 
   // Load existing investigation meta when opened by id.
   useEffect(() => {
@@ -175,12 +188,20 @@ export default function InvestigationPage() {
           </button>
         )}
         <div className="flex gap-2">
-          <input
+          <select
             value={serverId}
             onChange={(e) => setServerId(e.target.value)}
-            placeholder="server_id"
-            className="w-40 rounded-md bg-black/30 border border-white/10 px-3 py-2 text-sm mono outline-none focus:border-cyan-500/50"
-          />
+            disabled={!servers.data?.length}
+            className="w-44 rounded-md bg-black/30 border border-white/10 px-3 py-2 text-sm outline-none focus:border-cyan-500/50 disabled:opacity-50"
+          >
+            {!servers.data?.length && <option value="">No servers yet</option>}
+            {servers.data?.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+                {s.status && s.status !== 'healthy' ? ` (${s.status})` : ''}
+              </option>
+            ))}
+          </select>
           <input
             value={question}
             onChange={(e) => setQuestion(e.target.value)}

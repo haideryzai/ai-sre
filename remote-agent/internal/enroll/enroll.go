@@ -55,6 +55,26 @@ func (c *Client) Enroll(ctx context.Context, enrollmentToken string) (*config.St
 	}, out.AgentJWT, nil
 }
 
+// Bootstrap claims the local server row using the backend's internal secret.
+// This is the self-hosted path: the agent runs on the same host as the backend
+// (docker-compose.yml), so no operator-pasted enrollment token is needed.
+// Agents on other servers use Enroll instead.
+func (c *Client) Bootstrap(ctx context.Context, internalSecret, name, hostname string) (*config.State, error) {
+	var out enrollResponse
+	err := c.postWithHeaders(ctx, "/internal/agents/bootstrap",
+		map[string]string{"name": name, "hostname": hostname},
+		map[string]string{"x-internal-secret": internalSecret}, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &config.State{
+		ServerID:     out.ServerID,
+		OrgID:        out.OrgID,
+		ClientID:     out.ClientID,
+		ClientSecret: out.ClientSecret,
+	}, nil
+}
+
 // Token refreshes a scoped agent JWT from durable credentials.
 func (c *Client) Token(ctx context.Context, s *config.State) (string, error) {
 	var out tokenResponse
@@ -72,7 +92,15 @@ func (c *Client) Token(ctx context.Context, s *config.State) (string, error) {
 // must re-enroll. Retrying will not help.
 var ErrRevoked = errors.New("agent credentials rejected (revoked or unknown)")
 
+// ErrNotReady means the backend is up but has no organization yet — nobody has
+// signed up. The agent retries until the first user registers.
+var ErrNotReady = errors.New("backend has no organization yet")
+
 func (c *Client) post(ctx context.Context, path string, body any, out any) error {
+	return c.postWithHeaders(ctx, path, body, nil, out)
+}
+
+func (c *Client) postWithHeaders(ctx context.Context, path string, body any, headers map[string]string, out any) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -82,6 +110,9 @@ func (c *Client) post(ctx context.Context, path string, body any, out any) error
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
@@ -90,6 +121,9 @@ func (c *Client) post(ctx context.Context, path string, body any, out any) error
 	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode == http.StatusUnauthorized {
 		return fmt.Errorf("%w: %s", ErrRevoked, bytes.TrimSpace(payload))
+	}
+	if resp.StatusCode == http.StatusConflict {
+		return fmt.Errorf("%w: %s", ErrNotReady, bytes.TrimSpace(payload))
 	}
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("%s -> %d: %s", path, resp.StatusCode, bytes.TrimSpace(payload))

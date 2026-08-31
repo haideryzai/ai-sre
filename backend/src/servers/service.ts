@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { db } from '../config/db.js';
 import { hashToken } from '../auth/jwt.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
-import { badRequest, notFound, unauthorized } from '../lib/errors.js';
+import { badRequest, conflict, notFound, unauthorized } from '../lib/errors.js';
 import { writeAudit } from '../audit/service.js';
 
 export async function listServers(orgId: string) {
@@ -66,6 +66,82 @@ export async function createServer(
     target: { server_id: result.id },
   });
   return { server: result, enrollment_token: enrollmentToken };
+}
+
+/**
+ * Self-hosted bootstrap: the agent that ships in this project's compose file
+ * runs on the same box as the backend and presents INTERNAL_API_SECRET instead
+ * of an enrollment token, so a single-server install needs no manual
+ * enrollment step. It registers (or re-uses) the local server row in the first
+ * organization and mints fresh credentials.
+ *
+ * Callers must already be internal-authenticated; the route is not exposed
+ * through the frontend proxy.
+ */
+export async function bootstrapLocal(input: { name: string; hostname?: string }) {
+  const org = await db
+    .selectFrom('organizations')
+    .select(['id'])
+    .orderBy('created_at', 'asc')
+    .executeTakeFirst();
+  // Nothing to attach to until someone registers: the org is created by the
+  // first sign-up. The agent retries until then.
+  if (!org) throw conflict('No organization yet — register the first user first');
+
+  const existing = await db
+    .selectFrom('servers')
+    .select(['id'])
+    .where('org_id', '=', org.id)
+    .where('name', '=', input.name)
+    .executeTakeFirst();
+
+  const clientId = `agt_${crypto.randomBytes(12).toString('hex')}`;
+  const clientSecret = crypto.randomBytes(32).toString('base64url');
+  const secretHash = await hashPassword(clientSecret);
+
+  const serverId = await db.transaction().execute(async (tx) => {
+    let id = existing?.id;
+    if (!id) {
+      const created = await tx
+        .insertInto('servers')
+        .values({
+          org_id: org.id,
+          name: input.name,
+          hostname: input.hostname ?? null,
+          labels: JSON.stringify({ local: true }),
+        })
+        .returning(['id'])
+        .executeTakeFirstOrThrow();
+      id = created.id;
+    }
+    // Credentials are rotated on every bootstrap, so an agent that lost its
+    // state file recovers by restarting instead of needing a new server row.
+    await tx.deleteFrom('agent_credentials').where('server_id', '=', id).execute();
+    await tx
+      .insertInto('agent_credentials')
+      .values({
+        server_id: id,
+        client_id: clientId,
+        secret_hash: secretHash,
+        enrollment_token_hash: null,
+        enrolled_at: new Date(),
+      })
+      .execute();
+    await writeAudit(
+      {
+        org_id: org.id,
+        actor_type: 'agent',
+        actor_id: id,
+        action: existing ? 'agent.rebootstrapped' : 'agent.bootstrapped',
+        target: { server_id: id },
+        metadata: { name: input.name, hostname: input.hostname },
+      },
+      tx,
+    );
+    return id;
+  });
+
+  return { client_id: clientId, client_secret: clientSecret, server_id: serverId, org_id: org.id };
 }
 
 /**

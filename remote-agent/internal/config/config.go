@@ -14,13 +14,15 @@ import (
 
 // Config is the resolved runtime configuration of the agent.
 type Config struct {
-	BackendURL  string   // e.g. http://localhost:4000
-	LokiURL     string   // e.g. http://localhost:3100 ("" disables log shipping)
-	EnrollToken string   // one-time token, only needed on first run
-	StatePath   string   // where durable credentials live
-	MetricsAddr string   // listen address for the Prometheus scrape endpoint
-	LogPaths    []string // files/globs the agent may read and ship
-	Hostname    string
+	BackendURL     string   // e.g. http://localhost:4000
+	LokiURL        string   // e.g. http://localhost:3100 ("" disables log shipping)
+	EnrollToken    string   // one-time token, for agents on servers other than the backend's
+	InternalSecret string   // backend INTERNAL_API_SECRET, for the self-hosted local agent
+	ServerName     string   // display name of this server in the app
+	StatePath      string   // where durable credentials live
+	MetricsAddr    string   // listen address for the Prometheus scrape endpoint
+	LogPaths       []string // files/globs the agent may read and ship
+	Hostname       string
 }
 
 // State is the durable, on-disk credential set written after enrollment.
@@ -39,7 +41,10 @@ func Load(args []string) (*Config, error) {
 	c := &Config{}
 	fs.StringVar(&c.BackendURL, "backend-url", env("AIOPS_BACKEND_URL", "http://localhost:4000"), "backend base URL")
 	fs.StringVar(&c.LokiURL, "loki-url", env("AIOPS_LOKI_URL", "http://localhost:3100"), "Loki base URL (empty disables log shipping)")
-	fs.StringVar(&c.EnrollToken, "enroll-token", env("AIOPS_ENROLL_TOKEN", ""), "one-time enrollment token (first run only)")
+	fs.StringVar(&c.EnrollToken, "enroll-token", env("AIOPS_ENROLL_TOKEN", ""), "one-time enrollment token (remote servers, first run only)")
+	fs.StringVar(&c.InternalSecret, "internal-secret", env("AIOPS_INTERNAL_SECRET", ""), "backend internal secret; lets an agent on the backend's own host self-register")
+	host, _ := os.Hostname()
+	fs.StringVar(&c.ServerName, "server-name", env("AIOPS_SERVER_NAME", host), "name this server appears under in the app")
 	fs.StringVar(&c.StatePath, "state", env("AIOPS_STATE_PATH", defaultStatePath()), "path to the credential state file")
 	fs.StringVar(&c.MetricsAddr, "metrics-addr", env("AIOPS_METRICS_ADDR", ":9101"), "listen address for /metrics")
 	logPaths := fs.String("log-paths", env("AIOPS_LOG_PATHS", defaultLogPaths), "comma-separated log files/globs the agent may read")

@@ -34,6 +34,17 @@ export type StreamEvent =
   | { event: 'done'; data: { summary: string } }
   | { event: 'error'; data: { message: string } };
 
+export interface Server {
+  id: string;
+  name: string;
+  hostname?: string | null;
+  status?: 'pending' | 'healthy' | 'warning' | 'critical' | 'offline';
+  last_seen_at?: string | null;
+  // The self-hosted agent labels its own server row { local: true }.
+  labels?: { local?: boolean; [k: string]: unknown };
+  created_at?: string;
+}
+
 export interface Investigation {
   id: string;
   question: string;

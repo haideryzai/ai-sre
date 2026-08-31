@@ -5,6 +5,7 @@ import { requireInternal } from '../middleware/internalAuth.js';
 import { isReadAction, ACTION_NAMES, type ActionName } from '@aiops/shared';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { agentGateway } from '../agents/gateway.js';
+import * as servers from '../servers/service.js';
 import { persistStep } from '../investigations/service.js';
 import { writeAudit } from '../audit/service.js';
 
@@ -39,6 +40,25 @@ internalRouter.post(
       metadata: { investigation_id },
     });
     res.json(result);
+  }),
+);
+
+const bootstrapSchema = z.object({
+  name: z.string().min(1),
+  hostname: z.string().optional(),
+});
+
+/**
+ * Self-hosted agent bootstrap. The agent bundled in docker-compose.yml runs on
+ * the same host as the backend and holds INTERNAL_API_SECRET, so it can claim
+ * the local server row without an operator pasting an enrollment token.
+ * Agents on *other* servers still go through POST /agents/enroll.
+ */
+internalRouter.post(
+  '/internal/agents/bootstrap',
+  asyncHandler(async (req, res) => {
+    const body = bootstrapSchema.parse(req.body);
+    res.status(201).json(await servers.bootstrapLocal(body));
   }),
 );
 

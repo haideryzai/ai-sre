@@ -29,15 +29,26 @@ land here only behind the backend's proposal → policy → human-approval path
 
 ## Build & run
 
+The self-hosted stack already runs one of these for the backend's own host
+(root `docker-compose.yml`); the instructions below are for watching an
+*additional* server, or for running the agent from source.
+
 ```bash
 go build -o aiops-agent ./cmd/aiops-agent
 
-# first run: consume the one-time enrollment token printed by POST /servers
-./aiops-agent --enroll-token=enroll_xxx --backend-url=http://localhost:4000
+# an agent on some other server: consume the one-time token printed by POST /servers
+./aiops-agent --enroll-token=enroll_xxx --backend-url=http://aiops-host:4000
 
-# later runs read the stored credentials; no token needed
+# an agent on the backend's own host: it claims the local server row itself
+./aiops-agent --internal-secret="$INTERNAL_API_SECRET" --backend-url=http://localhost:4000
+
+# later runs read the stored credentials; neither flag is needed
 ./aiops-agent --backend-url=http://localhost:4000
 ```
+
+Registration retries with backoff instead of exiting, because on a fresh
+self-hosted install the agent starts before anyone has signed up — the backend
+answers `409` until the first user creates the organization.
 
 Flags (each has an `AIOPS_`-prefixed env equivalent):
 
@@ -45,7 +56,9 @@ Flags (each has an `AIOPS_`-prefixed env equivalent):
 | --- | --- | --- |
 | `--backend-url` | `AIOPS_BACKEND_URL` | `http://localhost:4000` |
 | `--loki-url` | `AIOPS_LOKI_URL` | `http://localhost:3100` (empty disables shipping) |
-| `--enroll-token` | `AIOPS_ENROLL_TOKEN` | — (first run only) |
+| `--enroll-token` | `AIOPS_ENROLL_TOKEN` | — (remote servers, first run only) |
+| `--internal-secret` | `AIOPS_INTERNAL_SECRET` | — (agent on the backend's own host) |
+| `--server-name` | `AIOPS_SERVER_NAME` | the machine's hostname |
 | `--state` | `AIOPS_STATE_PATH` | `/etc/aiops-agent/agent.json` as root, else `~/.config/aiops-agent/agent.json` |
 | `--metrics-addr` | `AIOPS_METRICS_ADDR` | `:9101` |
 | `--log-paths` | `AIOPS_LOG_PATHS` | `/var/log/syslog,/var/log/nginx/*.log` |
@@ -55,7 +68,13 @@ allowlist `tail_logs` may read.
 
 ## Credentials
 
-Enrollment exchanges the one-time token for `client_id` + `client_secret`,
+Two ways to get them. `POST /internal/agents/bootstrap` (internal secret, local
+host only, never exposed through the frontend proxy) creates or re-uses the
+local server row and rotates its credentials — that is how the compose agent
+self-registers. `POST /agents/enroll` exchanges an operator-issued one-time
+token, for agents on other machines.
+
+Either way the result is `client_id` + `client_secret`,
 written to the state file with mode `0600`. Those durable credentials mint a
 short-lived scoped JWT (`POST /agents/token`), refreshed every 12h and
 immediately on a `401` from the command channel. Revoking the credentials in the

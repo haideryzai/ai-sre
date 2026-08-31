@@ -48,18 +48,14 @@ func run(log *slog.Logger) error {
 	enroller := enroll.New(cfg.BackendURL)
 
 	if state == nil {
-		if cfg.EnrollToken == "" {
-			return fmt.Errorf("no credentials at %s and no --enroll-token given; "+
-				"create a server in the app and pass its enrollment token once", cfg.StatePath)
-		}
-		state, _, err = enroller.Enroll(ctx, cfg.EnrollToken)
+		state, err = acquireCredentials(ctx, cfg, enroller, log)
 		if err != nil {
-			return fmt.Errorf("enrollment failed: %w", err)
+			return err
 		}
 		if err := config.SaveState(cfg.StatePath, state); err != nil {
 			return fmt.Errorf("could not persist credentials: %w", err)
 		}
-		log.Info("enrolled", "server_id", state.ServerID, "state", cfg.StatePath)
+		log.Info("registered", "server_id", state.ServerID, "state", cfg.StatePath)
 	} else {
 		log.Info("using stored credentials", "server_id", state.ServerID, "state", cfg.StatePath)
 	}
@@ -113,6 +109,61 @@ func run(log *slog.Logger) error {
 	_ = srv.Shutdown(shutdownCtx)
 	wg.Wait()
 	return nil
+}
+
+// acquireCredentials obtains durable credentials on first run and keeps trying
+// until it succeeds or the process is stopped. Two paths:
+//
+//   - --enroll-token: an agent on some other server, enrolled by an operator
+//     who pasted the one-time token printed by POST /servers.
+//   - --internal-secret: the self-hosted agent that ships in docker-compose.yml
+//     and runs on the backend's own host. It claims the local server row itself.
+//
+// Retrying matters for the self-hosted case: the whole stack starts at once, so
+// the agent is usually up before anyone has registered and created the org.
+func acquireCredentials(
+	ctx context.Context,
+	cfg *config.Config,
+	enroller *enroll.Client,
+	log *slog.Logger,
+) (*config.State, error) {
+	if cfg.EnrollToken == "" && cfg.InternalSecret == "" {
+		return nil, fmt.Errorf("no credentials at %s: pass --enroll-token (remote server) "+
+			"or --internal-secret (agent on the backend's own host)", cfg.StatePath)
+	}
+
+	backoff := 2 * time.Second
+	for {
+		var state *config.State
+		var err error
+		if cfg.EnrollToken != "" {
+			state, _, err = enroller.Enroll(ctx, cfg.EnrollToken)
+		} else {
+			state, err = enroller.Bootstrap(ctx, cfg.InternalSecret, cfg.ServerName, cfg.Hostname)
+		}
+		if err == nil {
+			return state, nil
+		}
+
+		switch {
+		case errors.Is(err, enroll.ErrNotReady):
+			log.Info("waiting for the first user to register in the app", "retry_in", backoff)
+		case errors.Is(err, enroll.ErrRevoked) && cfg.EnrollToken != "":
+			// A spent or revoked token never becomes valid again.
+			return nil, fmt.Errorf("enrollment token rejected: %w", err)
+		default:
+			log.Warn("registration failed", "err", err, "retry_in", backoff)
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(backoff):
+		}
+		if backoff < 30*time.Second {
+			backoff *= 2
+		}
+	}
 }
 
 // tokenRefreshAfter is well inside the backend's default 24h agent JWT TTL.

@@ -14,6 +14,47 @@ set.
 
 ---
 
+## Quick start (self-hosted)
+
+Clone this repo **on the server you want to watch** and start the stack:
+
+```bash
+cp .env.example .env      # optional: change ports and secrets
+docker compose up -d --build
+```
+
+Open `http://<server-host>:5173` and register the first user. That sign-up
+creates the organization; the agent bundled in the compose file then registers
+itself as the local server and starts reporting — no enrollment token, no
+manual setup. Metrics and logs from this host land in the same stack
+(Prometheus `:9090`, Loki `:3100`, Grafana `:3001`).
+
+Everything runs on one box by default. **Watching more servers is the same
+product, not a different one:** create the server in the app, then run the agent
+image on that machine with the one-time token it prints:
+
+```bash
+docker run -d --pid=host -v /var/log:/var/log:ro \
+  aiops/remote-agent:dev \
+  --backend-url=http://<this-server>:4000 --loki-url=http://<this-server>:3100 \
+  --enroll-token=enroll_xxx
+```
+
+Useful commands:
+
+| command | what it does |
+|---|---|
+| `npm run up` | `docker compose up -d --build` |
+| `npm run down` | stop the stack |
+| `npm run logs` | tail backend + engine + frontend |
+| `npm run infra:up` | Postgres/Redis/telemetry only, for running services from source |
+
+The LLM provider defaults to `mock`, which streams a canned investigation and
+still queries real Prometheus. Set `LLM_PROVIDER=anthropic` and
+`ANTHROPIC_API_KEY` in `.env` for real reasoning.
+
+---
+
 ## 0. Terminology (read this first)
 
 The original vision used the word "agent" for two distinct things. This plan
@@ -430,6 +471,10 @@ protocol only carries structured action names + typed args:
 | **Loki** | Log aggregation from Remote Agents |
 | **Grafana** | Embedded visualization (MVP); replace with custom later |
 | **Redis** | Sessions, rate limiting, pub/sub for multi-instance command routing |
+
+All of the above plus the three services and the local Remote Agent are defined
+in the root `docker-compose.yml` (see Quick start). Prometheus/Loki/Grafana
+configs live in `infra/`.
 
 Note: ClickHouse / MySQL / PostgreSQL appear as *tools*, not platform storage —
 they are the customer's own databases the Database agent queries (read-only) to

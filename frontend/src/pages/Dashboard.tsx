@@ -1,14 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
-import type { Investigation } from '../types';
+import type { Investigation, Server } from '../types';
 
-interface Server {
-  id: string;
-  name: string;
-  hostname?: string;
-  status?: string;
-}
+const serverColor: Record<string, string> = {
+  healthy: 'text-emerald-400',
+  warning: 'text-amber-300',
+  critical: 'text-red-400',
+  offline: 'text-white/40',
+  pending: 'text-white/40',
+};
 
 const statusColor: Record<string, string> = {
   completed: 'text-emerald-400',
@@ -47,6 +48,35 @@ export default function Dashboard() {
           hint="incidents module not built yet"
         />
       </div>
+
+      <section>
+        <h2 className="text-sm font-medium text-white/60 mb-2">Servers</h2>
+        <div className="rounded-lg border border-white/10 divide-y divide-white/5">
+          {servers.isLoading && <Row muted>Loading…</Row>}
+          {servers.data?.length === 0 && (
+            <Row muted>
+              No servers connected. The bundled agent registers this host automatically —
+              give it a few seconds, then refresh.
+            </Row>
+          )}
+          {servers.data?.map((s: Server) => (
+            <div key={s.id} className="flex items-center justify-between px-4 py-3">
+              <span className="truncate text-sm">
+                {s.name}
+                {s.labels?.local && (
+                  <span className="ml-2 text-[10px] uppercase tracking-wide text-white/30">
+                    this host
+                  </span>
+                )}
+                {s.hostname && <span className="ml-2 text-xs text-white/30 mono">{s.hostname}</span>}
+              </span>
+              <span className={`ml-4 shrink-0 text-xs mono ${serverColor[s.status ?? ''] ?? 'text-white/40'}`}>
+                {s.status ?? 'unknown'}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <section>
         <h2 className="text-sm font-medium text-white/60 mb-2">Recent investigations</h2>
