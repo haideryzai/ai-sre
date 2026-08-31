@@ -1,0 +1,217 @@
+# The project's only compose file: infrastructure + all four services.
+#
+#   docker compose up -d --build            # whole stack
+#   docker compose up -d postgres redis prometheus loki grafana
+#                                           # infra only, services run on the host
+#   docker compose --profile agent up -d    # plus a Remote Agent (needs AIOPS_ENROLL_TOKEN)
+#
+# Frontend: http://localhost:5173   Backend:    http://localhost:4000
+# Grafana:  http://localhost:3001   Prometheus: http://localhost:9090
+#
+# Every host port is overridable from a root .env (see .env.example) — set
+# POSTGRES_PORT/REDIS_PORT if another project already owns 5432/6379.
+name: aiops
+
+x-service-secrets: &service-secrets
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-access-secret-change-me}
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-refresh-secret-change-me}
+  JWT_AGENT_SECRET: ${JWT_AGENT_SECRET:-dev-agent-secret-change-me}
+  INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-dev-internal-secret-change-me}
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: aiops
+      POSTGRES_PASSWORD: aiops
+      POSTGRES_DB: aiops
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiops"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    # Lets the remote-agents scrape job also reach an agent running on the host.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  loki:
+    image: grafana/loki:latest
+    ports:
+      - "${LOKI_PORT:-3100}:3100"
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./infra/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+
+  # One-shot schema migration. Backend waits for it to exit 0.
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: aiops/backend:dev
+    command: ["node", "backend/dist/db/migrate.js", "up"]
+    environment:
+      <<: *service-secrets
+      NODE_ENV: production
+      DATABASE_URL: postgres://aiops:aiops@postgres:5432/aiops
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: aiops/backend:dev
+    ports:
+      - "${BACKEND_PORT:-4000}:4000"
+    environment:
+      <<: *service-secrets
+      NODE_ENV: production
+      PORT: 4000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://aiops:aiops@postgres:5432/aiops
+      REDIS_URL: redis://redis:6379
+      AGENT_ENGINE_URL: http://agent-engine:8000
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  agent-engine:
+    build:
+      context: agent-engine
+      dockerfile: Dockerfile
+    image: aiops/agent-engine:dev
+    ports:
+      - "${AGENT_ENGINE_PORT:-8000}:8000"
+    environment:
+      <<: *service-secrets
+      PORT: 8000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      BACKEND_URL: http://backend:4000
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+      # mock needs no API key and still queries real Prometheus — the default so
+      # `up` works out of the box. Set LLM_PROVIDER=anthropic + a key for real runs.
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_MODEL: ${LLM_MODEL:-claude-sonnet-5}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o}
+    depends_on:
+      - prometheus
+      - loki
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: aiops/frontend:dev
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      - backend
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+  # Sample Remote Agent, opt-in: `docker compose --profile agent up -d`.
+  # Create a server in the app first (POST /servers) and pass its one-time token:
+  #   AIOPS_ENROLL_TOKEN=enroll_xxx docker compose --profile agent up -d remote-agent
+  remote-agent:
+    profiles: ["agent"]
+    build:
+      context: remote-agent
+      dockerfile: Dockerfile
+    image: aiops/remote-agent:dev
+    command:
+      - --backend-url=http://backend:4000
+      - --loki-url=http://loki:3100
+      - --state=/var/lib/aiops-agent/agent.json
+      - --metrics-addr=:9101
+      - --log-paths=/var/log/*.log
+    environment:
+      AIOPS_ENROLL_TOKEN: ${AIOPS_ENROLL_TOKEN:-}
+    # Host PID namespace so get_processes and the CPU metrics describe the host,
+    # not this container. Logs are mounted read-only.
+    pid: host
+    volumes:
+      - agent_state:/var/lib/aiops-agent
+      - /var/log:/var/log:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+  prometheus_data:
+  loki_data:
+  grafana_data:
+  agent_state:

@@ -9,8 +9,11 @@
     "frontend"
   ],
   "scripts": {
-    "infra:up": "docker compose -f infra/docker-compose.yml up -d",
-    "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "up": "docker compose up -d --build",
+    "down": "docker compose down",
+    "logs": "docker compose logs -f backend agent-engine frontend",
+    "infra:up": "docker compose up -d postgres redis prometheus loki grafana",
+    "infra:down": "docker compose down",
     "dev:backend": "npm -w backend run dev",
     "dev:frontend": "npm -w frontend run dev",
     "build": "npm -w shared run build && npm -w backend run build && npm -w frontend run build"

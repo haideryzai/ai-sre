@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/build
+**/.venv
+**/__pycache__
+**/*.tsbuildinfo
+**/.env
+**/.env.local
+infra/data
+remote-agent/aiops-agent
+.git
+frontend/.next
