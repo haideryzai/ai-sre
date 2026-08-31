@@ -5,12 +5,14 @@
   "description": "AI SRE/DevOps Copilot — monorepo root",
   "workspaces": [
     "shared",
-    "backend"
+    "backend",
+    "frontend"
   ],
   "scripts": {
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "dev:backend": "npm -w backend run dev",
-    "build": "npm -w shared run build && npm -w backend run build"
+    "dev:frontend": "npm -w frontend run dev",
+    "build": "npm -w shared run build && npm -w backend run build && npm -w frontend run build"
   }
 }
