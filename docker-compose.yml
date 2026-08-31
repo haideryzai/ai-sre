@@ -179,7 +179,7 @@ services:
     depends_on:
       - backend
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost/"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
       interval: 10s
       timeout: 3s
       retries: 6
@@ -211,6 +211,8 @@ services:
     volumes:
       - agent_state:/var/lib/aiops-agent
       - /var/log:/var/log:ro
+      # So the agent reports the host's name, not its container id.
+      - /etc/hostname:/etc/host-hostname:ro
     depends_on:
       backend:
         condition: service_healthy

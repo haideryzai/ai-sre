@@ -9,7 +9,10 @@ import { getServer } from '../servers/service.js';
 
 export const metricsRouter = Router();
 
-metricsRouter.use(requireAuth);
+// Path-scoped on purpose: this router is mounted at '/', so an unscoped
+// router.use() would authenticate every request that reaches it — including
+// the agent and internal routes mounted elsewhere.
+metricsRouter.use('/servers', requireAuth);
 
 const querySchema = z.object({
   query: z.string().min(1),

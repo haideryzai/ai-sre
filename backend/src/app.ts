@@ -23,6 +23,11 @@ export function createApp() {
 
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
+  // Service-to-service (Agent Engine + the local Remote Agent). Mounted FIRST:
+  // the user routers below attach requireAuth at router level while mounted at
+  // '/', so anything reaching them is bearer-checked — including /internal/*.
+  app.use(internalRouter);
+
   // Public + user routes
   app.use(authRouter);
   app.use(orgsRouter);
@@ -33,9 +38,6 @@ export function createApp() {
   app.use(auditRouter);
   app.use(actionsRouter);
   app.use(policiesRouter);
-
-  // Service-to-service (Agent Engine only)
-  app.use(internalRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

@@ -7,7 +7,10 @@ import { queryAudit } from './service.js';
 
 export const auditRouter = Router();
 
-auditRouter.use(requireAuth);
+// Path-scoped on purpose: this router is mounted at '/', so an unscoped
+// router.use() would authenticate every request that reaches it — including
+// the agent and internal routes mounted elsewhere.
+auditRouter.use('/audit', requireAuth);
 
 const querySchema = z.object({
   limit: z.coerce.number().min(1).max(500).optional(),

@@ -11,7 +11,10 @@ import type { RemediationProposal } from '@aiops/shared';
 
 export const investigationsRouter = Router();
 
-investigationsRouter.use(requireAuth);
+// Path-scoped on purpose: this router is mounted at '/', so an unscoped
+// router.use() would authenticate every request that reaches it — including
+// the agent and internal routes mounted elsewhere.
+investigationsRouter.use('/investigations', requireAuth);
 
 const createSchema = z.object({
   question: z.string().min(1),

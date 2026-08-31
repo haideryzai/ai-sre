@@ -8,7 +8,10 @@ import { listPolicies, upsertPolicies } from './service.js';
 
 export const policiesRouter = Router();
 
-policiesRouter.use(requireAuth);
+// Path-scoped on purpose: this router is mounted at '/', so an unscoped
+// router.use() would authenticate every request that reaches it — including
+// the agent and internal routes mounted elsewhere.
+policiesRouter.use('/policies', requireAuth);
 
 policiesRouter.get(
   '/policies',

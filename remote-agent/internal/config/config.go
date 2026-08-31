@@ -43,8 +43,7 @@ func Load(args []string) (*Config, error) {
 	fs.StringVar(&c.LokiURL, "loki-url", env("AIOPS_LOKI_URL", "http://localhost:3100"), "Loki base URL (empty disables log shipping)")
 	fs.StringVar(&c.EnrollToken, "enroll-token", env("AIOPS_ENROLL_TOKEN", ""), "one-time enrollment token (remote servers, first run only)")
 	fs.StringVar(&c.InternalSecret, "internal-secret", env("AIOPS_INTERNAL_SECRET", ""), "backend internal secret; lets an agent on the backend's own host self-register")
-	host, _ := os.Hostname()
-	fs.StringVar(&c.ServerName, "server-name", env("AIOPS_SERVER_NAME", host), "name this server appears under in the app")
+	fs.StringVar(&c.ServerName, "server-name", env("AIOPS_SERVER_NAME", ""), "name this server appears under in the app (default: the host's hostname)")
 	fs.StringVar(&c.StatePath, "state", env("AIOPS_STATE_PATH", defaultStatePath()), "path to the credential state file")
 	fs.StringVar(&c.MetricsAddr, "metrics-addr", env("AIOPS_METRICS_ADDR", ":9101"), "listen address for /metrics")
 	logPaths := fs.String("log-paths", env("AIOPS_LOG_PATHS", defaultLogPaths), "comma-separated log files/globs the agent may read")
@@ -59,7 +58,10 @@ func Load(args []string) (*Config, error) {
 			c.LogPaths = append(c.LogPaths, p)
 		}
 	}
-	c.Hostname, _ = os.Hostname()
+	c.Hostname = hostname()
+	if c.ServerName == "" {
+		c.ServerName = c.Hostname
+	}
 	if c.BackendURL == "" {
 		return nil, errors.New("backend-url is required")
 	}
@@ -105,6 +107,20 @@ func SaveState(path string, s *State) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// hostname resolves the name of the machine being watched. In a container the
+// kernel hostname is the container id, which is useless as a server name — the
+// compose file mounts the host's /etc/hostname so the agent can report the real
+// box it is monitoring.
+func hostname() string {
+	if raw, err := os.ReadFile("/etc/host-hostname"); err == nil {
+		if name := strings.TrimSpace(string(raw)); name != "" {
+			return name
+		}
+	}
+	name, _ := os.Hostname()
+	return name
 }
 
 func defaultStatePath() string {

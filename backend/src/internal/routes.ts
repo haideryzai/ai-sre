@@ -11,7 +11,9 @@ import { writeAudit } from '../audit/service.js';
 
 export const internalRouter = Router();
 
-internalRouter.use(requireInternal);
+// requireInternal is attached per route, not with router.use(): this router is
+// mounted at '/', so router-level middleware would run for every request that
+// reaches it — including the user-facing routes mounted after it.
 
 const dispatchSchema = z.object({
   server_id: z.string().min(1),
@@ -27,6 +29,7 @@ const dispatchSchema = z.object({
  */
 internalRouter.post(
   '/internal/tools/dispatch',
+  requireInternal,
   asyncHandler(async (req, res) => {
     const { server_id, tool, args, investigation_id } = dispatchSchema.parse(req.body);
     if (!isReadAction(tool)) {
@@ -56,6 +59,7 @@ const bootstrapSchema = z.object({
  */
 internalRouter.post(
   '/internal/agents/bootstrap',
+  requireInternal,
   asyncHandler(async (req, res) => {
     const body = bootstrapSchema.parse(req.body);
     res.status(201).json(await servers.bootstrapLocal(body));
@@ -70,6 +74,7 @@ const stepSchema = z.object({
 /** The Agent Engine may persist reasoning steps directly (alt to SSE relay). */
 internalRouter.post(
   '/internal/investigations/:id/steps',
+  requireInternal,
   asyncHandler(async (req, res) => {
     const { type, content } = stepSchema.parse(req.body);
     if (!req.params.id) throw badRequest('Missing investigation id');

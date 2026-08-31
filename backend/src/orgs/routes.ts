@@ -8,7 +8,10 @@ import { forbidden } from '../lib/errors.js';
 
 export const orgsRouter = Router();
 
-orgsRouter.use(requireAuth);
+// Path-scoped on purpose: this router is mounted at '/', so an unscoped
+// router.use() would authenticate every request that reaches it — including
+// the agent and internal routes mounted elsewhere.
+orgsRouter.use('/orgs', requireAuth);
 
 orgsRouter.get(
   '/orgs/:id/members',
