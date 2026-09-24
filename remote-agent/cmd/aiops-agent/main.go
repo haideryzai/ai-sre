@@ -89,10 +89,16 @@ func run(log *slog.Logger) error {
 
 	// Command channel.
 	client := &channel.Client{
-		URLFor:   cfg.WebSocketURL,
-		Token:    tokens.Get,
-		Registry: actions.NewRegistry(cfg.LogPaths),
-		Log:      log,
+		URLFor: cfg.WebSocketURL,
+		Token:  tokens.Get,
+		Registry: actions.New(actions.Options{
+			LogPaths:      cfg.LogPaths,
+			TempPaths:     cfg.TempPaths,
+			DockerSocket:  cfg.DockerSocket,
+			K8sNamespaces: cfg.K8sNamespaces,
+			ReadOnly:      cfg.ReadOnly,
+		}),
+		Log: log,
 	}
 	wg.Add(1)
 	go func() {

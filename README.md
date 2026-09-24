@@ -168,9 +168,13 @@ backend/
     agents/            websocket gateway, command dispatch, result streams
     investigations/    start run, SSE relay, persistence
     incidents/         CRUD, linkage to investigations
+    events/            deploy/config/scale timeline
     actions/           proposals, approve/reject, execution
-    policies/          action policy CRUD + evaluation
+    policies/          action policy CRUD + evaluation (incl. pre-approval)
+    dbconnections/     customer DB credentials + read-only query execution
     metrics/           Prometheus/Loki proxy
+    insights/          cost/capacity read-model over Prometheus
+    settings/          deployment facts for the UI (no secrets)
     audit/             append-only audit writer + query
     internal/          service-to-service routes (Agent Engine only)
     middleware/        authn, authz, tenant scoping, rate limit
@@ -226,17 +230,35 @@ GET    /investigations/:id/stream        -> SSE: relays Agent Engine reasoning +
 GET    /investigations
 
 # Incidents
-GET    /incidents
+GET    /incidents?status=&severity=
 POST   /incidents
+GET    /incidents/:id                    -> incident + investigation + proposals + timeline
 PATCH  /incidents/:id
+
+# Change timeline (deploys, config changes, scaling) — POST from CI
+GET    /events?server_id=&kind=&since=
+POST   /events
 
 # Remediation / actions
 GET    /actions/pending
 POST   /actions/:id/approve
 POST   /actions/:id/reject
 GET    /actions
+GET    /actions/executions
 GET    /policies
-PUT    /policies
+PUT    /policies                         -> { role, action, allow, auto_approve }
+
+# Customer databases the Database agent may read (DSN is write-only)
+GET    /db-connections
+POST   /db-connections
+DELETE /db-connections/:id
+
+# Cost / capacity
+GET    /insights/capacity
+
+# Deployment facts for the UI (no secrets)
+GET    /settings/llm
+GET    /settings/platform
 
 # Metrics / logs (scoped proxy)
 GET    /servers/:id/metrics?query=<PromQL>
@@ -248,6 +270,9 @@ GET    /audit
 # Internal (Agent Engine only, service-auth, not internet-exposed)
 POST   /internal/tools/dispatch          -> { server_id, tool, args } -> result
 POST   /internal/investigations/:id/steps
+GET    /internal/events                  -> change timeline for correlation
+GET    /internal/db/connections          -> customer DBs (names only)
+POST   /internal/db/query                -> read-only SELECT, backend holds the DSN
 ```
 
 ### 2.5 Command channel design
@@ -256,13 +281,17 @@ Remote Agents make an **outbound** WebSocket connection to the backend. This is
 deliberate: customer servers never open an inbound port, which sidesteps NAT and
 firewall pain and shrinks the attack surface.
 
-- On connect, the agent authenticates with its enrollment JWT.
+- On connect, the agent authenticates with its enrollment JWT. With
+  `AGENT_MTLS_REQUIRED=true` it must also present a certificate signed by
+  `AGENT_TLS_CLIENT_CA_FILE`, checked at the upgrade.
 - The backend tracks a map of `server_id -> live socket`.
 - To run a command, the backend sends a `command` frame; the agent executes and
   streams back `result` / `chunk` / `done` frames.
-- If the backend runs multiple instances, route commands via Redis pub/sub so
-  any instance can reach the instance holding a given socket. (Single instance
-  for MVP; add Redis at phase 4.)
+- With `REDIS_URL` set, the gateway also joins a cluster-wide command bus: each
+  instance publishes presence (`aiops:agent:loc:<server_id>`, TTL'd so a crashed
+  instance's claim expires) and an instance that does not hold the socket
+  routes the command to the one that does over pub/sub. Without Redis the
+  gateway is single-instance and dispatch requires a local socket.
 
 ---
 
@@ -332,9 +361,11 @@ Monitoring  Log        Database        (route depends on
 }
 ```
 
-- **Approval interrupt** pauses the graph. The backend records the proposal as
-  `pending`. On approval, the backend resumes the graph (or directly dispatches
-  the execution and reports the result back).
+- **Approval gate.** Decided in favour of the simpler operating model (open
+  question §11.2): the remediation node emits the proposal and the graph ends.
+  The backend stores it as `pending`, evaluates the action policy, and
+  dispatches on approval — it does not resume the graph. The engine therefore
+  holds no run state, and a restart cannot strand an investigation mid-approval.
 
 ### 3.3 Tools
 
@@ -355,6 +386,10 @@ clear_temp_files(server_id, path)              # MUTATING -> proposal + approval
 scale_service(server_id, service, replicas)    # MUTATING -> proposal + approval
 kill_process(server_id, pid)                   # MUTATING -> proposal + approval
 ```
+
+Kubernetes adds `k8s_get_pods` (read), `k8s_rollout_restart` and
+`k8s_scale_deployment` (mutating), served by an in-cluster agent using its own
+ServiceAccount — see `infra/k8s/agent.yaml`.
 
 Read tools may auto-run. Mutating tools can **only** be expressed as proposals;
 the engine has no code path that executes them without going through the
@@ -402,8 +437,9 @@ later want marketing pages or RSC). TypeScript, Tailwind, shadcn/ui.
 - **AI Chat / Investigation** — the core surface. Streams the reasoning trace
   live: which sub-agent is running, which tools were called, the diagnosis, and
   any proposed action inline.
-- **Metrics Explorer** — Grafana-style charts (CPU/RAM/disk/network/containers)
-  via the backend PromQL proxy. Embed Grafana early; build custom later.
+- **Metrics Explorer** — charts (CPU/RAM/disk/load) via the backend PromQL
+  proxy, plus a LogQL pane. Grafana stays available on :3001 for everything
+  this view does not cover.
 - **Incident Center** — incident detail with root cause and recommendations,
   linked to the investigation that produced it.
 - **Action Approval Panel** — pending proposals with rationale + confidence and
@@ -415,8 +451,9 @@ later want marketing pages or RSC). TypeScript, Tailwind, shadcn/ui.
 ### 4.2 State & realtime
 
 - Server state via TanStack Query (caching, invalidation).
-- Investigation stream consumed via `EventSource` (SSE) and reduced into a
-  per-run timeline component.
+- Investigation stream consumed via `fetch` + `ReadableStream` and reduced into
+  a per-run timeline component. Not `EventSource`: it cannot set an
+  `Authorization` header, and the stream is bearer-authenticated.
 - Live server health via the same SSE channel or short polling for MVP.
 
 ---
@@ -500,7 +537,9 @@ engineer  -> shell             : deny (and not representable anyway)
 viewer    -> *                 : deny
 ```
 
-Evaluated in the backend before any command is dispatched.
+Evaluated in the backend before any command is dispatched. A row may also carry
+`auto_approve`, which pre-approves that action — see §7.4. Edit the matrix in
+Settings → Action policy.
 
 ### 7.3 Audit
 
@@ -512,9 +551,16 @@ Treat it as append-only; never update or delete.
 
 State the invariant plainly and design to it: **no mutating action ever reaches
 a server without (a) a stored proposal, (b) a passing policy check, and (c) an
-explicit human approval recorded in the audit log.** Auto-remediation, if ever
-added, is just a policy that pre-approves a narrow allowlisted action — it
-never bypasses the dispatch + audit path.
+explicit human approval recorded in the audit log.** Auto-remediation is
+implemented exactly as that sentence allows: `action_policies.auto_approve` is
+a pre-approval for one allowlisted action, and it runs through the same single
+code path — proposal stored first, policy evaluated, execution recorded, audit
+entry written as `proposal.auto_approved` with the policy id. If the
+auto-execution cannot run, the proposal simply stays pending for a human.
+
+Defence in depth on the agent side: a Remote Agent started with `--read-only`
+registers no mutating handler at all, and each handler validates its own
+arguments (protected pids, temp-file roots, DNS-1123 names, Swarm-only scaling).
 
 ---
 
@@ -567,22 +613,34 @@ Each phase lists deliverables per service so the three repos move in lockstep.
 
 - Log-analysis agent + Root-cause correlation; incident creation from
   investigations; incident center UI; deploy/event timeline ingestion.
+- Built: `logs` and `database` nodes behind planner routing, the
+  `platform_events` timeline read back into root-cause, incidents opened from
+  the stream (severity derived from the evidence, not the prose), incident
+  center + detail UI.
 
 ### Phase 3 — Safe remediation (≈2 weeks)
 
 - Remediation agent + proposal schema; approval interrupt; approval panel; the
   full dispatch → execute → audit path; whitelisted mutating actions on the
   Remote Agent.
+- Built: `remediation` node emitting validated proposals, approval panel with
+  execution history, and the five mutating agent handlers (Docker, systemd,
+  temp files, signals) plus the Kubernetes pair.
 
 ### Phase 4 — Teams & scale (≈2 weeks)
 
 - RBAC + action policies; multi-instance backend with Redis-routed command
   channel; multi-server correlation; audit log UI.
+- Built: policy matrix UI, Redis presence + request/reply command routing,
+  `scope.server_ids` fan-out in the monitoring and log nodes, audit log UI.
 
 ### Phase 5 — Advanced
 
 - Kubernetes support; opt-in auto-remediation (as pre-approval policy);
   cost/capacity insights; mTLS enterprise enrollment.
+- Built: in-cluster agent + manifest, `auto_approve` policies, the capacity
+  read-model on the dashboard, and optional client-certificate enforcement on
+  the agent channel.
 
 ---
 
@@ -620,18 +678,26 @@ Decisions made in this plan (flag if you want to revisit):
 - **Outbound WebSocket** command channel — no inbound ports on customer servers.
 - **Telemetry read direct, active writes via backend** — fast reads, safe writes.
 
-Open questions worth deciding early:
+Open questions, and how they were answered in the build:
 
-1. **Tool dispatch direction:** should the Agent Engine query Prometheus/Loki
-   directly (lower latency, simpler) or always through the backend (centralized
-   audit, stricter tenant isolation)? Plan assumes direct reads, backend-routed
-   writes — confirm that's the right trade-off for your security posture.
-2. **Where the approval interrupt lives:** resume the LangGraph run after
-   approval, or have the backend execute and report back without resuming the
-   graph? The former keeps a clean single narrative per investigation; the
-   latter is simpler to operate.
-3. **Customer DB access** for the "why did revenue drop" class of question —
-   read-only credentials, query allowlisting, and how connections are stored
-   and scoped per org.
-4. **Multi-instance timing:** Redis-routed command channel can wait until
-   phase 4, but decide before you scale the backend horizontally.
+1. **Tool dispatch direction:** telemetry is read directly (Prometheus, Loki),
+   active tools and customer-DB queries go through the backend. Revisit if you
+   need every read audited too.
+2. **Where the approval interrupt lives:** *resolved — the backend executes.*
+   The graph ends at the proposal; no LangGraph interrupt, no checkpointer, no
+   run to resume. See §3.2.
+3. **Customer DB access:** *resolved — credentials live in the backend.* A DSN
+   is stored per org in `db_connections`, never returned over the API and never
+   sent to the engine; the engine asks the backend to run a statement, which is
+   parsed for a single SELECT, run inside a `BEGIN READ ONLY` transaction with
+   a statement timeout, and capped at 500 rows. Point it at a read-only role
+   anyway.
+4. **Multi-instance timing:** *resolved — opt-in via `REDIS_URL`.* See §2.5.
+
+Still open:
+
+- Query scoping in the metrics proxy is naive string injection. Before
+  production, parse the PromQL/LogQL instead.
+- `scale_service` covers Swarm only; plain compose has no replica count to set.
+- Invites create a membership for an already-registered user; there is no email
+  flow yet.

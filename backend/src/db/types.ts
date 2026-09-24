@@ -4,6 +4,9 @@ import type {
   ProposalStatus,
   InvestigationStatus,
   ServerStatus,
+  IncidentSeverity,
+  IncidentStatus,
+  EventKind,
 } from '@aiops/shared';
 
 /**
@@ -95,11 +98,36 @@ export interface IncidentsTable {
   id: Generated<string>;
   org_id: string;
   title: string;
-  severity: string;
-  status: string;
+  severity: ColumnType<IncidentSeverity, IncidentSeverity | undefined, IncidentSeverity>;
+  status: ColumnType<IncidentStatus, IncidentStatus | undefined, IncidentStatus>;
   root_cause: string | null;
+  summary: string | null;
+  server_id: string | null;
   investigation_id: string | null;
+  resolved_at: Timestamp | null;
   created_at: Generated<Timestamp>;
+}
+
+export interface PlatformEventsTable {
+  id: Generated<string>;
+  org_id: string;
+  server_id: string | null;
+  kind: EventKind;
+  title: string;
+  metadata: Json;
+  occurred_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  created_at: Generated<Timestamp>;
+}
+
+/** Read-only credentials for a customer's own database (README §3.3). */
+export interface DbConnectionsTable {
+  id: Generated<string>;
+  org_id: string;
+  name: string;
+  engine: ColumnType<'postgres', 'postgres' | undefined, 'postgres'>;
+  dsn: string;
+  created_at: Generated<Timestamp>;
+  revoked_at: Timestamp | null;
 }
 
 export interface RemediationProposalsTable {
@@ -131,6 +159,9 @@ export interface ActionPoliciesTable {
   role: Role;
   action: string;
   allow: boolean;
+  // Pre-approval (README §7.4): an allowed action may execute without a human
+  // click. Still proposed, still policy-checked, still audited.
+  auto_approve: ColumnType<boolean, boolean | undefined, boolean>;
   created_at: Generated<Timestamp>;
 }
 
@@ -174,6 +205,8 @@ export interface Database {
   investigation_steps: InvestigationStepsTable;
   tool_calls: ToolCallsTable;
   incidents: IncidentsTable;
+  platform_events: PlatformEventsTable;
+  db_connections: DbConnectionsTable;
   remediation_proposals: RemediationProposalsTable;
   action_executions: ActionExecutionsTable;
   action_policies: ActionPoliciesTable;

@@ -21,6 +21,20 @@ const schema = z.object({
 
   PROMETHEUS_URL: z.string().url().default('http://localhost:9090'),
   LOKI_URL: z.string().url().default('http://localhost:3100'),
+
+  // Enterprise enrollment (README §5.2): terminate TLS here and require a
+  // client certificate from Remote Agents. All three must be set to enable it;
+  // without them the server is plain HTTP and agents authenticate with the
+  // scoped JWT alone.
+  AGENT_TLS_CERT_FILE: z.string().optional(),
+  AGENT_TLS_KEY_FILE: z.string().optional(),
+  AGENT_TLS_CLIENT_CA_FILE: z.string().optional(),
+  // When true, a WebSocket upgrade without a CA-signed client certificate is
+  // refused even if the JWT is valid.
+  AGENT_MTLS_REQUIRED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 const parsed = schema.safeParse(process.env);

@@ -27,6 +27,14 @@ actionsRouter.get(
   }),
 );
 
+actionsRouter.get(
+  '/actions/executions',
+  requirePermission('actions:read'),
+  asyncHandler(async (req, res) => {
+    res.json(await actions.listExecutions(req.auth!.orgId));
+  }),
+);
+
 actionsRouter.post(
   '/actions/:id/approve',
   requirePermission('actions:approve'),

@@ -4,6 +4,11 @@ import { useAuth } from '../lib/auth';
 const nav = [
   { to: '/', label: 'Dashboard', end: true },
   { to: '/chat', label: 'AI Chat', end: false },
+  { to: '/metrics', label: 'Metrics', end: false },
+  { to: '/incidents', label: 'Incidents', end: false },
+  { to: '/approvals', label: 'Approvals', end: false },
+  { to: '/audit', label: 'Audit log', end: false },
+  { to: '/settings', label: 'Settings', end: false },
 ];
 
 export default function Layout() {

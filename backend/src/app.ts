@@ -8,10 +8,15 @@ import { orgsRouter } from './orgs/routes.js';
 import { serversRouter } from './servers/routes.js';
 import { agentsRouter } from './agents/routes.js';
 import { investigationsRouter } from './investigations/routes.js';
+import { incidentsRouter } from './incidents/routes.js';
+import { eventsRouter } from './events/routes.js';
 import { metricsRouter } from './metrics/routes.js';
 import { auditRouter } from './audit/routes.js';
 import { actionsRouter } from './actions/routes.js';
 import { policiesRouter } from './policies/routes.js';
+import { dbConnectionsRouter } from './dbconnections/routes.js';
+import { insightsRouter } from './insights/routes.js';
+import { settingsRouter } from './settings/routes.js';
 import { internalRouter } from './internal/routes.js';
 
 export function createApp() {
@@ -34,10 +39,15 @@ export function createApp() {
   app.use(serversRouter);
   app.use(agentsRouter);
   app.use(investigationsRouter);
+  app.use(incidentsRouter);
+  app.use(eventsRouter);
   app.use(metricsRouter);
   app.use(auditRouter);
   app.use(actionsRouter);
   app.use(policiesRouter);
+  app.use(dbConnectionsRouter);
+  app.use(insightsRouter);
+  app.use(settingsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

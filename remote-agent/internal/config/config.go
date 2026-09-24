@@ -22,6 +22,10 @@ type Config struct {
 	StatePath      string   // where durable credentials live
 	MetricsAddr    string   // listen address for the Prometheus scrape endpoint
 	LogPaths       []string // files/globs the agent may read and ship
+	TempPaths      []string // roots clear_temp_files may delete from
+	DockerSocket   string   // Docker Engine socket for container actions
+	K8sNamespaces  []string // namespaces beyond its own the agent may act on
+	ReadOnly       bool     // refuse every mutating action on this host
 	Hostname       string
 }
 
@@ -35,6 +39,10 @@ type State struct {
 
 const defaultLogPaths = "/var/log/syslog,/var/log/nginx/*.log"
 
+// Mirrors actions.defaultTempPaths; kept here so the value is visible in
+// --help rather than buried in the handler.
+const defaultTempPaths = "/tmp,/var/tmp,/var/cache/aiops"
+
 // Load resolves configuration; flags win over environment.
 func Load(args []string) (*Config, error) {
 	fs := flag.NewFlagSet("aiops-agent", flag.ContinueOnError)
@@ -47,17 +55,19 @@ func Load(args []string) (*Config, error) {
 	fs.StringVar(&c.StatePath, "state", env("AIOPS_STATE_PATH", defaultStatePath()), "path to the credential state file")
 	fs.StringVar(&c.MetricsAddr, "metrics-addr", env("AIOPS_METRICS_ADDR", ":9101"), "listen address for /metrics")
 	logPaths := fs.String("log-paths", env("AIOPS_LOG_PATHS", defaultLogPaths), "comma-separated log files/globs the agent may read")
+	tempPaths := fs.String("temp-paths", env("AIOPS_TEMP_PATHS", defaultTempPaths), "comma-separated roots clear_temp_files may delete from")
+	k8sNamespaces := fs.String("k8s-namespaces", env("AIOPS_K8S_NAMESPACES", ""), "extra Kubernetes namespaces this agent may act on (its own is always allowed)")
+	fs.StringVar(&c.DockerSocket, "docker-socket", env("AIOPS_DOCKER_SOCKET", "/var/run/docker.sock"), "Docker Engine socket used by container actions")
+	fs.BoolVar(&c.ReadOnly, "read-only", env("AIOPS_READ_ONLY", "") == "true", "register no mutating actions on this host, even approved ones")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
 
 	c.BackendURL = strings.TrimRight(c.BackendURL, "/")
 	c.LokiURL = strings.TrimRight(c.LokiURL, "/")
-	for _, p := range strings.Split(*logPaths, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			c.LogPaths = append(c.LogPaths, p)
-		}
-	}
+	c.LogPaths = splitList(*logPaths)
+	c.TempPaths = splitList(*tempPaths)
+	c.K8sNamespaces = splitList(*k8sNamespaces)
 	c.Hostname = hostname()
 	if c.ServerName == "" {
 		c.ServerName = c.Hostname
@@ -66,6 +76,17 @@ func Load(args []string) (*Config, error) {
 		return nil, errors.New("backend-url is required")
 	}
 	return c, nil
+}
+
+// splitList parses a comma-separated flag into trimmed, non-empty entries.
+func splitList(raw string) []string {
+	var out []string
+	for _, item := range strings.Split(raw, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // WebSocketURL is the command-channel endpoint derived from BackendURL.

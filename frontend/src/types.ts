@@ -25,12 +25,22 @@ export interface RemediationProposal {
   rationale: string;
 }
 
+export type IncidentSeverity = 'info' | 'minor' | 'major' | 'critical';
+export type IncidentStatus = 'open' | 'investigating' | 'mitigated' | 'resolved';
+
+export interface IncidentDraft {
+  title: string;
+  severity: IncidentSeverity;
+  root_cause?: string;
+}
+
 export type StreamEvent =
   | { event: 'step'; data: { node: AgentNode; status: 'running' | 'done' } }
   | { event: 'tool_call'; data: { tool: string; args: Record<string, unknown> } }
   | { event: 'tool_result'; data: { tool: string; ms: number; ok: boolean } }
   | { event: 'token'; data: { text: string } }
   | { event: 'proposal'; data: RemediationProposal }
+  | { event: 'incident'; data: IncidentDraft }
   | { event: 'done'; data: { summary: string } }
   | { event: 'error'; data: { message: string } };
 
@@ -52,4 +62,134 @@ export interface Investigation {
   status: 'running' | 'completed' | 'failed';
   summary?: string;
   created_at: string;
+}
+
+export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'executed' | 'failed';
+
+export interface Proposal {
+  id: string;
+  investigation_id: string;
+  action: string;
+  target: Record<string, unknown>;
+  confidence: number | null;
+  rationale: string | null;
+  status: ProposalStatus;
+  created_at: string;
+}
+
+export interface Execution {
+  id: string;
+  proposal_id: string;
+  server_id: string;
+  action: string;
+  status: string;
+  result: unknown;
+  started_at: string;
+  finished_at: string | null;
+  executed_by_email: string | null;
+}
+
+export interface Incident {
+  id: string;
+  title: string;
+  severity: IncidentSeverity;
+  status: IncidentStatus;
+  root_cause: string | null;
+  summary: string | null;
+  server_id: string | null;
+  server_name?: string | null;
+  investigation_id: string | null;
+  resolved_at: string | null;
+  created_at: string;
+}
+
+export interface IncidentDetail extends Incident {
+  investigation: Pick<Investigation, 'id' | 'question' | 'status' | 'summary' | 'created_at'> | null;
+  proposals: Proposal[];
+  events: PlatformEvent[];
+}
+
+export type EventKind = 'deploy' | 'config_change' | 'scale' | 'restart' | 'alert' | 'custom';
+
+export interface PlatformEvent {
+  id: string;
+  kind: EventKind;
+  title: string;
+  server_id: string | null;
+  metadata: Record<string, unknown>;
+  occurred_at: string;
+}
+
+export interface Policy {
+  id: string;
+  role: Role;
+  action: string;
+  allow: boolean;
+  auto_approve: boolean;
+}
+
+export interface AuditEntry {
+  id: string;
+  actor_type: string;
+  actor_id: string | null;
+  action: string;
+  target: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface Member {
+  id: string;
+  email: string;
+  role: Role;
+  created_at: string;
+}
+
+export interface DbConnection {
+  id: string;
+  name: string;
+  engine: string;
+  created_at: string;
+}
+
+export interface CapacityInsight {
+  server_id: string;
+  name: string;
+  cpu_avg_pct: number | null;
+  cpu_peak_pct: number | null;
+  memory_avg_pct: number | null;
+  disk_pct: number | null;
+  monthly_cost: number | null;
+  potential_saving: number | null;
+  verdict: 'over_provisioned' | 'healthy' | 'at_risk' | 'unknown';
+  recommendation: string;
+}
+
+export interface CapacityReport {
+  window: string;
+  servers: CapacityInsight[];
+  monthly_cost: number;
+  potential_saving: number;
+}
+
+/** Prometheus query response, as returned through the backend proxy. */
+export interface PromResponse {
+  status: string;
+  data: {
+    resultType: string;
+    result: Array<{
+      metric: Record<string, string>;
+      value?: [number, string];
+      values?: Array<[number, string]>;
+    }>;
+  };
+}
+
+/** Loki query response, as returned through the backend proxy. */
+export interface LokiResponse {
+  status: string;
+  data: {
+    resultType: string;
+    result: Array<{ stream: Record<string, string>; values: Array<[string, string]> }>;
+  };
 }

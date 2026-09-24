@@ -1,0 +1,121 @@
+# Remote Agent, in-cluster (README §9, phase 5).
+#
+# One DaemonSet pod per node gives node-level metrics and logs; the same pod
+# also serves the Kubernetes actions, scoped by the RBAC below. Grant only the
+# verbs you want available: with the mutating rules removed, k8s_rollout_restart
+# and k8s_scale_deployment fail with a 403 from the API server, which is a
+# perfectly good second lock on top of the approval flow.
+#
+#   kubectl -n aiops create secret generic aiops-agent \
+#     --from-literal=enroll-token=enroll_xxx
+#   kubectl apply -f infra/k8s/agent.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aiops
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aiops-agent
+  namespace: aiops
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aiops-agent
+  namespace: aiops
+rules:
+  # Read: triage.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["get", "list"]
+  # Mutating: only reachable after a stored proposal + approval in the backend.
+  # Delete these two rules for a read-only agent.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aiops-agent
+  namespace: aiops
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: aiops-agent
+subjects:
+  - kind: ServiceAccount
+    name: aiops-agent
+    namespace: aiops
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: aiops-agent
+  namespace: aiops
+  labels: { app: aiops-agent }
+spec:
+  selector:
+    matchLabels: { app: aiops-agent }
+  template:
+    metadata:
+      labels: { app: aiops-agent }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9101"
+    spec:
+      serviceAccountName: aiops-agent
+      # Host PID so process metrics and get_processes describe the node.
+      hostPID: true
+      containers:
+        - name: agent
+          image: aiops/remote-agent:dev
+          args:
+            - --backend-url=$(AIOPS_BACKEND_URL)
+            - --loki-url=$(AIOPS_LOKI_URL)
+            - --state=/var/lib/aiops-agent/agent.json
+            - --metrics-addr=:9101
+            - --log-paths=/var/log/*.log
+          env:
+            - name: AIOPS_BACKEND_URL
+              value: http://backend.aiops.svc.cluster.local:4000
+            - name: AIOPS_LOKI_URL
+              value: http://loki.aiops.svc.cluster.local:3100
+            - name: AIOPS_SERVER_NAME
+              valueFrom:
+                fieldRef: { fieldPath: spec.nodeName }
+            - name: AIOPS_ENROLL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: aiops-agent
+                  key: enroll-token
+                  optional: true
+          ports:
+            - name: metrics
+              containerPort: 9101
+          resources:
+            requests: { cpu: 25m, memory: 48Mi }
+            limits: { cpu: 250m, memory: 256Mi }
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - { name: state, mountPath: /var/lib/aiops-agent }
+            - { name: varlog, mountPath: /var/log, readOnly: true }
+      volumes:
+        # Credentials are re-mintable from the enrollment token, so node-local
+        # state is enough; a PVC per node would buy nothing.
+        - name: state
+          emptyDir: {}
+        - name: varlog
+          hostPath: { path: /var/log }

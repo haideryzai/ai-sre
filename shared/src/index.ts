@@ -20,12 +20,17 @@ export const ACTIONS = {
   // read, on-demand
   get_processes: { kind: 'read' },
   tail_logs: { kind: 'read' },
+  // read, on-demand (Kubernetes)
+  k8s_get_pods: { kind: 'read' },
   // mutating -> require proposal + approval
   restart_container: { kind: 'mutate' },
   restart_nginx: { kind: 'mutate' },
   clear_temp_files: { kind: 'mutate' },
   scale_service: { kind: 'mutate' },
   kill_process: { kind: 'mutate' },
+  // mutating (Kubernetes)
+  k8s_rollout_restart: { kind: 'mutate' },
+  k8s_scale_deployment: { kind: 'mutate' },
 } as const;
 
 export type ActionName = keyof typeof ACTIONS;
@@ -57,8 +62,19 @@ export type StreamEvent =
   | { event: 'tool_result'; data: { tool: string; ms: number; ok: boolean } }
   | { event: 'token'; data: { text: string } }
   | { event: 'proposal'; data: RemediationProposal }
+  | { event: 'incident'; data: IncidentDraft }
   | { event: 'done'; data: { summary: string } }
   | { event: 'error'; data: { message: string } };
+
+/**
+ * An incident the Root-cause agent decided is worth recording. The Backend
+ * creates the row and links it to the investigation that produced it.
+ */
+export interface IncidentDraft {
+  title: string;
+  severity: IncidentSeverity;
+  root_cause?: string;
+}
 
 export interface RemediationProposal {
   action: ActionName;
@@ -86,7 +102,28 @@ export type ResultFrame =
 
 export type AgentFrame = CommandFrame | ResultFrame | { type: 'ping' } | { type: 'pong' };
 
+// ---------------------------------------------------------------------------
+// Platform event timeline (deploys, config changes, scaling) — correlated by
+// the Root-cause agent against the metric/log evidence.
+// ---------------------------------------------------------------------------
+
+export const EVENT_KINDS = ['deploy', 'config_change', 'scale', 'restart', 'alert', 'custom'] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+export interface PlatformEvent {
+  id: string;
+  kind: EventKind;
+  title: string;
+  server_id: string | null;
+  metadata: Record<string, unknown>;
+  occurred_at: string;
+}
+
 // Status enums shared with the DB layer
 export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'executed' | 'failed';
+export type IncidentSeverity = 'info' | 'minor' | 'major' | 'critical';
+export type IncidentStatus = 'open' | 'investigating' | 'mitigated' | 'resolved';
+export const INCIDENT_SEVERITIES: IncidentSeverity[] = ['info', 'minor', 'major', 'critical'];
+export const INCIDENT_STATUSES: IncidentStatus[] = ['open', 'investigating', 'mitigated', 'resolved'];
 export type InvestigationStatus = 'running' | 'completed' | 'failed';
 export type ServerStatus = 'pending' | 'healthy' | 'warning' | 'critical' | 'offline';

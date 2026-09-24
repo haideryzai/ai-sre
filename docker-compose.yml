@@ -122,6 +122,7 @@ services:
       AGENT_ENGINE_URL: http://agent-engine:8000
       PROMETHEUS_URL: http://prometheus:9090
       LOKI_URL: http://loki:3100
+      AGENT_MTLS_REQUIRED: ${AGENT_MTLS_REQUIRED:-false}
     depends_on:
       postgres:
         condition: service_healthy
@@ -205,6 +206,9 @@ services:
       AIOPS_INTERNAL_SECRET: ${INTERNAL_API_SECRET:-dev-internal-secret-change-me}
       AIOPS_SERVER_NAME: ${LOCAL_SERVER_NAME:-}
       AIOPS_ENROLL_TOKEN: ${AIOPS_ENROLL_TOKEN:-}
+      # Set to true to refuse every mutating action on this host, approved or not.
+      AIOPS_READ_ONLY: ${AIOPS_READ_ONLY:-}
+      AIOPS_TEMP_PATHS: ${AIOPS_TEMP_PATHS:-/tmp,/var/tmp,/var/cache/aiops}
     # Host PID namespace so get_processes and the CPU metrics describe the host,
     # not this container. Logs are mounted read-only.
     pid: host
@@ -213,6 +217,11 @@ services:
       - /var/log:/var/log:ro
       # So the agent reports the host's name, not its container id.
       - /etc/hostname:/etc/host-hostname:ro
+      # Container remediation (restart_container / scale_service) needs the
+      # Docker API. Commented out by default: mounting the socket gives this
+      # container control of the daemon, which is a decision to make on
+      # purpose rather than inherit. Approval is still required either way.
+      # - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       backend:
         condition: service_healthy

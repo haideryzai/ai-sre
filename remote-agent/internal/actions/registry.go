@@ -25,13 +25,62 @@ type Registry struct {
 	handlers map[string]Handler
 }
 
-// NewRegistry builds the allowlist. logPaths bounds which files tail_logs may
-// read; nothing outside those patterns is reachable.
+// Options configures which handlers exist on this agent.
+type Options struct {
+	// LogPaths bounds which files tail_logs may read.
+	LogPaths []string
+	// TempPaths bounds which roots clear_temp_files may delete from.
+	TempPaths []string
+	// DockerSocket is the Docker Engine socket for container actions. The
+	// handlers register either way and report the socket as unavailable if it
+	// was not mounted, so the failure explains itself.
+	DockerSocket string
+	// K8sNamespaces are namespaces beyond the agent's own that Kubernetes
+	// actions may touch.
+	K8sNamespaces []string
+	// ReadOnly leaves every mutating handler unregistered, so an approved
+	// remediation is refused by this agent rather than executed. Belt and
+	// braces for a box an operator never wants touched automatically.
+	ReadOnly bool
+}
+
+// NewRegistry builds a read-only allowlist. logPaths bounds which files
+// tail_logs may read; nothing outside those patterns is reachable.
 func NewRegistry(logPaths []string) *Registry {
-	return &Registry{handlers: map[string]Handler{
+	return New(Options{LogPaths: logPaths, ReadOnly: true})
+}
+
+// New builds the allowlist described by opts.
+func New(opts Options) *Registry {
+	handlers := map[string]Handler{
 		"get_processes": getProcesses,
-		"tail_logs":     tailLogsHandler(logPaths),
-	}}
+		"tail_logs":     tailLogsHandler(opts.LogPaths),
+	}
+
+	// Kubernetes handlers only exist in-cluster; off-cluster the actions stay
+	// unknown, which is a clearer failure than a connection error.
+	k8s := newK8sClient(opts.K8sNamespaces)
+	if k8s != nil {
+		handlers["k8s_get_pods"] = k8s.getPods
+	}
+
+	if !opts.ReadOnly {
+		socket := opts.DockerSocket
+		if socket == "" {
+			socket = "/var/run/docker.sock"
+		}
+		handlers["restart_container"] = restartContainerHandler(socket)
+		handlers["scale_service"] = scaleServiceHandler(socket)
+		handlers["restart_nginx"] = restartNginxHandler("restart_nginx")
+		handlers["clear_temp_files"] = clearTempFilesHandler(opts.TempPaths)
+		handlers["kill_process"] = killProcess
+		if k8s != nil {
+			handlers["k8s_rollout_restart"] = k8s.rolloutRestart
+			handlers["k8s_scale_deployment"] = k8s.scaleDeployment
+		}
+	}
+
+	return &Registry{handlers: handlers}
 }
 
 // Names lists the allowlisted actions, for logging and the /healthz payload.

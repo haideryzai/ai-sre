@@ -8,6 +8,8 @@ import { agentGateway } from '../agents/gateway.js';
 import * as servers from '../servers/service.js';
 import { persistStep } from '../investigations/service.js';
 import { writeAudit } from '../audit/service.js';
+import * as events from '../events/service.js';
+import * as dbConnections from '../dbconnections/service.js';
 
 export const internalRouter = Router();
 
@@ -83,5 +85,66 @@ internalRouter.post(
     if (!req.params.id) throw badRequest('Missing investigation id');
     await persistStep(req.params.id, type, content);
     res.status(201).json({ ok: true });
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Phase-2 evidence sources. Both are read-only and org-scoped by an explicit
+// org_id, because the Agent Engine authenticates as a service, not as a user.
+// ---------------------------------------------------------------------------
+
+const eventsSchema = z.object({
+  org_id: z.string().uuid(),
+  server_id: z.string().uuid().optional(),
+  since: z.string().datetime().optional(),
+  limit: z.coerce.number().int().positive().max(200).optional(),
+});
+
+/** Deploy / config / scale timeline for the Root-cause agent to correlate. */
+internalRouter.get(
+  '/internal/events',
+  requireInternal,
+  asyncHandler(async (req, res) => {
+    const q = eventsSchema.parse(req.query);
+    res.json(
+      await events.listEvents(q.org_id, {
+        server_id: q.server_id,
+        since: q.since ? new Date(q.since) : undefined,
+        limit: q.limit,
+      }),
+    );
+  }),
+);
+
+/** Customer databases the Database agent may read from. Never returns a DSN. */
+internalRouter.get(
+  '/internal/db/connections',
+  requireInternal,
+  asyncHandler(async (req, res) => {
+    const { org_id } = z.object({ org_id: z.string().uuid() }).parse(req.query);
+    res.json(await dbConnections.listConnections(org_id));
+  }),
+);
+
+const dbQuerySchema = z.object({
+  org_id: z.string().uuid(),
+  connection_id: z.string().uuid(),
+  sql: z.string().min(1),
+  investigation_id: z.string().optional(),
+});
+
+/**
+ * Read-only query against a customer database. The backend holds the
+ * credentials and enforces the SELECT-only / READ ONLY / row-cap guardrails —
+ * the engine only ever sees rows.
+ */
+internalRouter.post(
+  '/internal/db/query',
+  requireInternal,
+  asyncHandler(async (req, res) => {
+    const body = dbQuerySchema.parse(req.body);
+    res.json(
+      await dbConnections.runQuery(body.org_id, body.connection_id, body.sql, body.investigation_id),
+    );
   }),
 );

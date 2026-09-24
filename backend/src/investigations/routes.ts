@@ -7,7 +7,9 @@ import { initSse, sendSse } from '../lib/sse.js';
 import { logger } from '../config/logger.js';
 import { investigate } from './agentClient.js';
 import * as svc from './service.js';
-import type { RemediationProposal } from '@aiops/shared';
+import { maybeAutoExecute } from '../actions/service.js';
+import { createFromInvestigation } from '../incidents/service.js';
+import type { IncidentDraft, RemediationProposal } from '@aiops/shared';
 
 export const investigationsRouter = Router();
 
@@ -76,7 +78,15 @@ investigationsRouter.get(
 
         // Persist as we relay.
         if (evt.event === 'proposal') {
-          await svc.persistProposal(orgId, inv.id, evt.data as RemediationProposal);
+          const proposalId = await svc.persistProposal(orgId, inv.id, evt.data as RemediationProposal);
+          // Nothing executes here unless the org opted into a pre-approval
+          // policy for this action; otherwise it waits in the approval panel.
+          await maybeAutoExecute(orgId, proposalId);
+        } else if (evt.event === 'incident') {
+          const draft = evt.data as IncidentDraft;
+          const scope = (inv.scope as { server_id?: string }) ?? {};
+          await createFromInvestigation(orgId, inv.id, draft, scope.server_id);
+          await svc.persistStep(inv.id, evt.event, evt.data);
         } else if (evt.event === 'done') {
           const summary = (evt.data as { summary?: string })?.summary ?? '';
           await svc.finalizeInvestigation(inv.id, 'completed', summary);

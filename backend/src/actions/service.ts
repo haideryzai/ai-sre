@@ -2,9 +2,10 @@ import { db } from '../config/db.js';
 import { isMutatingAction, type ActionName } from '@aiops/shared';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { writeAudit } from '../audit/service.js';
-import { isActionAllowed } from '../policies/service.js';
+import { isActionAllowed, autoApprovalFor } from '../policies/service.js';
 import { agentGateway } from '../agents/gateway.js';
 import { physicalServerId } from '../servers/service.js';
+import { logger } from '../config/logger.js';
 import type { AuthContext } from '../middleware/types.js';
 
 export async function listPending(orgId: string) {
@@ -27,6 +28,29 @@ export async function listActions(orgId: string) {
     .execute();
 }
 
+/** Execution history, newest first, joined to the proposal that authorized it. */
+export async function listExecutions(orgId: string) {
+  return db
+    .selectFrom('action_executions')
+    .innerJoin('remediation_proposals', 'remediation_proposals.id', 'action_executions.proposal_id')
+    .leftJoin('users', 'users.id', 'action_executions.executed_by')
+    .select([
+      'action_executions.id',
+      'action_executions.proposal_id',
+      'action_executions.server_id',
+      'action_executions.status',
+      'action_executions.result',
+      'action_executions.started_at',
+      'action_executions.finished_at',
+      'remediation_proposals.action',
+      'users.email as executed_by_email',
+    ])
+    .where('remediation_proposals.org_id', '=', orgId)
+    .orderBy('action_executions.started_at', 'desc')
+    .limit(200)
+    .execute();
+}
+
 async function loadPending(orgId: string, id: string) {
   const proposal = await db
     .selectFrom('remediation_proposals')
@@ -38,6 +62,13 @@ async function loadPending(orgId: string, id: string) {
   if (proposal.status !== 'pending') throw badRequest(`Proposal is ${proposal.status}, not pending`);
   return proposal;
 }
+
+type PendingProposal = Awaited<ReturnType<typeof loadPending>>;
+
+/** Who authorized an execution: a person who clicked, or a pre-approval policy. */
+type Approver =
+  | { kind: 'user'; userId: string }
+  | { kind: 'policy'; policyId: string };
 
 /**
  * The execution guarantee (README §7.4): a mutating action only reaches a server
@@ -51,6 +82,49 @@ export async function approve(auth: AuthContext, id: string) {
   if (!(await isActionAllowed(auth.orgId, auth.role, proposal.action))) {
     throw forbidden(`Policy denies ${auth.role} -> ${proposal.action}`);
   }
+  return executeProposal(proposal, { kind: 'user', userId: auth.userId });
+}
+
+/**
+ * Opt-in auto-remediation (README §7.4). This is a pre-approval policy, not a
+ * bypass: the proposal is stored first, the policy is still evaluated, the
+ * execution is still dispatched through this one path, and the audit log
+ * records that a policy — not a person — authorized it.
+ *
+ * Failures here are swallowed on purpose: the proposal stays visible in the
+ * approval panel, so an auto-remediation that could not run degrades into the
+ * ordinary human-approval flow rather than failing the investigation stream.
+ */
+export async function maybeAutoExecute(orgId: string, proposalId: string): Promise<void> {
+  try {
+    const proposal = await db
+      .selectFrom('remediation_proposals')
+      .selectAll()
+      .where('org_id', '=', orgId)
+      .where('id', '=', proposalId)
+      .executeTakeFirst();
+    if (!proposal || proposal.status !== 'pending') return;
+    if (!isMutatingAction(proposal.action)) return;
+
+    const policy = await autoApprovalFor(orgId, proposal.action);
+    if (!policy) return;
+
+    logger.info({ proposalId, action: proposal.action }, 'auto-remediation policy matched');
+    await executeProposal(proposal, { kind: 'policy', policyId: policy.id });
+  } catch (err) {
+    logger.warn({ err, proposalId }, 'auto-remediation failed; proposal left pending');
+  }
+}
+
+/**
+ * Mark approved, record the execution, dispatch to the Remote Agent, record the
+ * outcome. Every mutating action that ever reaches a server goes through here.
+ */
+async function executeProposal(proposal: PendingProposal, approver: Approver) {
+  const orgId = proposal.org_id;
+  const id = proposal.id;
+  const actorId = approver.kind === 'user' ? approver.userId : null;
+  const actorType = approver.kind === 'user' ? ('user' as const) : ('system' as const);
 
   const target = proposal.target as { server_id?: string };
   const serverId = target.server_id;
@@ -58,25 +132,28 @@ export async function approve(auth: AuthContext, id: string) {
 
   await db.updateTable('remediation_proposals').set({ status: 'approved' }).where('id', '=', id).execute();
   await writeAudit({
-    org_id: auth.orgId,
-    actor_type: 'user',
-    actor_id: auth.userId,
-    action: 'proposal.approved',
+    org_id: orgId,
+    actor_type: actorType,
+    actor_id: actorId,
+    action: approver.kind === 'user' ? 'proposal.approved' : 'proposal.auto_approved',
     target: { proposal_id: id, server_id: serverId },
-    metadata: { action: proposal.action },
+    metadata:
+      approver.kind === 'user'
+        ? { action: proposal.action }
+        : { action: proposal.action, policy_id: approver.policyId },
   });
 
   const exec = await db
     .insertInto('action_executions')
-    .values({ proposal_id: id, executed_by: auth.userId, server_id: serverId, status: 'started' })
+    .values({ proposal_id: id, executed_by: actorId, server_id: serverId, status: 'started' })
     .returning(['id'])
     .executeTakeFirstOrThrow();
 
   try {
     const { action, ...args } = proposal.target as Record<string, unknown>;
     void action;
-    const target = await physicalServerId(serverId);
-    const result = await agentGateway.dispatch(target, proposal.action as ActionName, args);
+    const physical = await physicalServerId(serverId);
+    const result = await agentGateway.dispatch(physical, proposal.action as ActionName, args);
     await db
       .updateTable('action_executions')
       .set({ status: result.ok ? 'succeeded' : 'failed', result: JSON.stringify(result), finished_at: new Date() })
@@ -88,12 +165,12 @@ export async function approve(auth: AuthContext, id: string) {
       .where('id', '=', id)
       .execute();
     await writeAudit({
-      org_id: auth.orgId,
-      actor_type: 'user',
-      actor_id: auth.userId,
+      org_id: orgId,
+      actor_type: actorType,
+      actor_id: actorId,
       action: 'action.executed',
       target: { proposal_id: id, server_id: serverId },
-      metadata: { ok: result.ok },
+      metadata: { ok: result.ok, auto: approver.kind === 'policy' },
     });
     return { status: result.ok ? 'executed' : 'failed', result };
   } catch (err) {

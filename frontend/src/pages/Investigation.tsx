@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, streamSse } from '../lib/api';
 import type { Investigation, Server, StreamEvent } from '../types';
@@ -8,6 +8,7 @@ type TimelineItem =
   | { kind: 'step'; node: string; status: 'running' | 'done' }
   | { kind: 'tool'; tool: string; args?: Record<string, unknown>; ms?: number; ok?: boolean }
   | { kind: 'proposal'; action: string; confidence: number; rationale: string }
+  | { kind: 'incident'; title: string; severity: string }
   | { kind: 'error'; message: string };
 
 export default function InvestigationPage() {
@@ -116,6 +117,12 @@ export default function InvestigationPage() {
             confidence: evt.data.confidence,
             rationale: evt.data.rationale,
           },
+        ]);
+        break;
+      case 'incident':
+        setTimeline((t) => [
+          ...t,
+          { kind: 'incident', title: evt.data.title, severity: evt.data.severity },
         ]);
         break;
       case 'done':
@@ -248,6 +255,17 @@ function TimelineRow({ item }: { item: TimelineItem }) {
       </div>
     );
   }
+  if (item.kind === 'incident') {
+    return (
+      <div className="ml-2 rounded-md border border-red-500/25 bg-red-500/5 p-3 text-sm">
+        <div className="font-medium text-red-300">Incident opened · {item.severity}</div>
+        <div className="text-xs text-white/60 mt-1">{item.title}</div>
+        <Link to="/incidents" className="mt-1 inline-block text-xs text-cyan-300 hover:underline">
+          Open the incident center →
+        </Link>
+      </div>
+    );
+  }
   if (item.kind === 'proposal') {
     return (
       <div className="ml-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
@@ -256,6 +274,9 @@ function TimelineRow({ item }: { item: TimelineItem }) {
         <div className="text-xs text-white/40 mono mt-1">
           confidence {(item.confidence * 100).toFixed(0)}%
         </div>
+        <Link to="/approvals" className="mt-1 inline-block text-xs text-cyan-300 hover:underline">
+          Approve or reject it →
+        </Link>
       </div>
     );
   }

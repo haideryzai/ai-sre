@@ -4,8 +4,10 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { ActionName, CommandFrame, ResultFrame } from '@aiops/shared';
 import { verifyAgent } from '../auth/jwt.js';
 import { logger } from '../config/logger.js';
+import { env } from '../config/env.js';
 import { markSeen } from '../servers/service.js';
 import { HttpError } from '../lib/errors.js';
+import { RedisCommandBus } from './redisBus.js';
 
 interface PendingCommand {
   resolve: (value: { ok: boolean; data: unknown; chunks: string[] }) => void;
@@ -16,12 +18,16 @@ interface PendingCommand {
 
 /**
  * Tracks live Remote Agent sockets and dispatches commands to them.
- * Single-instance for MVP. For multi-instance (phase 4), route via Redis
- * pub/sub so any backend instance can reach the socket-holding instance.
+ *
+ * With REDIS_URL set, the gateway also joins a cluster-wide command bus: an
+ * instance that does not hold a server's socket looks up the instance that
+ * does and routes the command there (README §2.5). Without it, the gateway is
+ * single-instance and every dispatch must find a local socket.
  */
 class AgentGateway {
   private sockets = new Map<string, WebSocket>(); // server_id -> socket
   private pending = new Map<string, PendingCommand>(); // command id -> waiter
+  private bus: RedisCommandBus | null = null;
 
   attach(server: HttpServer): void {
     const wss = new WebSocketServer({ noServer: true });
@@ -43,24 +49,52 @@ class AgentGateway {
         socket.destroy();
         return;
       }
+      // Enterprise enrollment: the JWT proves which server this is; the client
+      // certificate proves the machine is one the operator's CA vouched for.
+      if (env.AGENT_MTLS_REQUIRED && !hasVerifiedClientCert(socket)) {
+        logger.warn({ serverId }, 'agent upgrade refused: no valid client certificate');
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       wss.handleUpgrade(req, socket, head, (ws) => {
         this.register(serverId, ws);
       });
     });
 
     logger.info('agent WebSocket gateway attached at /agents/connect');
+
+    if (env.REDIS_URL) {
+      const bus = new RedisCommandBus(env.REDIS_URL, (serverId, action, args, timeoutMs) =>
+        this.dispatchLocal(serverId, action, args, timeoutMs),
+      );
+      bus
+        .start()
+        .then(() => {
+          this.bus = bus;
+          // Sockets that connected during startup still need announcing.
+          for (const serverId of this.sockets.keys()) void bus.claim(serverId);
+        })
+        .catch((err) => {
+          // A dead Redis must not take the command channel with it: the
+          // gateway keeps working for the agents attached to this instance.
+          logger.error({ err }, 'redis command routing unavailable; staying single-instance');
+        });
+    }
   }
 
   private register(serverId: string, ws: WebSocket): void {
     this.sockets.get(serverId)?.close(4001, 'replaced by new connection');
     this.sockets.set(serverId, ws);
     void markSeen(serverId, 'healthy');
+    void this.bus?.claim(serverId);
     logger.info({ serverId }, 'remote agent connected');
 
     ws.on('message', (raw) => this.onMessage(serverId, raw.toString()));
     ws.on('close', () => {
       if (this.sockets.get(serverId) === ws) {
         this.sockets.delete(serverId);
+        void this.bus?.release(serverId);
         void markSeen(serverId, 'offline');
         logger.info({ serverId }, 'remote agent disconnected');
       }
@@ -113,8 +147,32 @@ class AgentGateway {
     return this.sockets.has(serverId);
   }
 
-  /** Send a structured command to a server and await its result. */
-  dispatch(
+  /**
+   * Send a structured command to a server and await its result. Prefers the
+   * local socket; falls back to the instance that owns it when the command bus
+   * is running.
+   */
+  async dispatch(
+    serverId: string,
+    action: ActionName,
+    args: Record<string, unknown>,
+    timeoutMs = 30_000,
+  ): Promise<{ ok: boolean; data: unknown; chunks: string[] }> {
+    const local = this.sockets.get(serverId);
+    if (local && local.readyState === WebSocket.OPEN) {
+      return this.dispatchLocal(serverId, action, args, timeoutMs);
+    }
+    if (this.bus) {
+      const owner = await this.bus.ownerOf(serverId);
+      if (owner && owner !== this.bus.instanceId) {
+        return this.bus.dispatchVia(owner, serverId, action, args, timeoutMs);
+      }
+    }
+    throw new HttpError(409, 'agent_offline', 'Remote agent is not connected');
+  }
+
+  /** Dispatch over a socket this instance holds. */
+  private dispatchLocal(
     serverId: string,
     action: ActionName,
     args: Record<string, unknown>,
@@ -135,6 +193,23 @@ class AgentGateway {
       ws.send(JSON.stringify(frame));
     });
   }
+}
+
+/**
+ * True when the connection is TLS and presented a certificate our configured
+ * CA actually signed. Node reports the failure reason on the socket rather
+ * than closing it, because the listener is created with
+ * `rejectUnauthorized: false` so that non-agent clients can still connect.
+ */
+function hasVerifiedClientCert(socket: unknown): boolean {
+  const tls = socket as {
+    authorized?: boolean;
+    getPeerCertificate?: (detailed?: boolean) => { subject?: unknown } | null;
+  };
+  if (typeof tls.getPeerCertificate !== 'function') return false; // plain TCP
+  if (!tls.authorized) return false;
+  const cert = tls.getPeerCertificate();
+  return !!cert && Object.keys(cert).length > 0;
 }
 
 export const agentGateway = new AgentGateway();

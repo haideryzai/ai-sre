@@ -8,6 +8,12 @@ import Layout from './components/Layout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import InvestigationPage from './pages/Investigation';
+import Metrics from './pages/Metrics';
+import Incidents from './pages/Incidents';
+import IncidentDetail from './pages/IncidentDetail';
+import Approvals from './pages/Approvals';
+import Audit from './pages/Audit';
+import Settings from './pages/Settings';
 
 const queryClient = new QueryClient();
 
@@ -34,6 +40,12 @@ createRoot(document.getElementById('root')!).render(
               <Route path="/" element={<Dashboard />} />
               <Route path="/chat" element={<InvestigationPage />} />
               <Route path="/chat/:id" element={<InvestigationPage />} />
+              <Route path="/metrics" element={<Metrics />} />
+              <Route path="/incidents" element={<Incidents />} />
+              <Route path="/incidents/:id" element={<IncidentDetail />} />
+              <Route path="/approvals" element={<Approvals />} />
+              <Route path="/audit" element={<Audit />} />
+              <Route path="/settings" element={<Settings />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

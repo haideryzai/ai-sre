@@ -8,11 +8,14 @@ from pydantic import BaseModel
 ACTIONS: dict[str, str] = {
     "get_processes": "read",
     "tail_logs": "read",
+    "k8s_get_pods": "read",
     "restart_container": "mutate",
     "restart_nginx": "mutate",
     "clear_temp_files": "mutate",
     "scale_service": "mutate",
     "kill_process": "mutate",
+    "k8s_rollout_restart": "mutate",
+    "k8s_scale_deployment": "mutate",
 }
 
 
@@ -32,6 +35,14 @@ class RemediationProposal(BaseModel):
     target: dict[str, Any]
     confidence: float
     rationale: str
+
+
+class IncidentDraft(BaseModel):
+    """What the Root-cause agent hands the Backend to open an incident."""
+
+    title: str
+    severity: Literal["info", "minor", "major", "critical"]
+    root_cause: str | None = None
 
 
 AgentNode = Literal["planner", "monitoring", "logs", "database", "root_cause", "remediation"]
