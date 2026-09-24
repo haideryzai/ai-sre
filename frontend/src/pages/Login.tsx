@@ -32,57 +32,57 @@ export default function Login() {
     <div className="h-full grid place-items-center">
       <form
         onSubmit={onSubmit}
-        className="w-full max-w-sm rounded-xl border border-white/10 bg-[#0d1117] p-6 space-y-4"
+        className="w-full max-w-sm rounded-xl border border-ink/10 bg-surface p-6 space-y-4"
       >
         <div>
           <h1 className="text-lg font-semibold">AI SRE Copilot</h1>
-          <p className="text-sm text-white/40">
+          <p className="text-sm text-ink/40">
             {mode === 'login' ? 'Sign in to your org' : 'Create an org'}
           </p>
         </div>
 
         <label className="block space-y-1">
-          <span className="text-xs text-white/50">Email</span>
+          <span className="text-xs text-ink/50">Email</span>
           <input
             type="email"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-md bg-black/30 border border-white/10 px-3 py-2 text-sm outline-none focus:border-cyan-500/50"
+            className="w-full rounded-xl bg-ink/5 border border-ink/10 px-3 py-2 text-sm outline-none focus:border-accent/50"
           />
         </label>
 
         <label className="block space-y-1">
-          <span className="text-xs text-white/50">Password</span>
+          <span className="text-xs text-ink/50">Password</span>
           <input
             type="password"
             required
             minLength={8}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-md bg-black/30 border border-white/10 px-3 py-2 text-sm outline-none focus:border-cyan-500/50"
+            className="w-full rounded-xl bg-ink/5 border border-ink/10 px-3 py-2 text-sm outline-none focus:border-accent/50"
           />
         </label>
 
         {mode === 'register' && (
           <label className="block space-y-1">
-            <span className="text-xs text-white/50">Organization name</span>
+            <span className="text-xs text-ink/50">Organization name</span>
             <input
               type="text"
               required
               value={orgName}
               onChange={(e) => setOrgName(e.target.value)}
-              className="w-full rounded-md bg-black/30 border border-white/10 px-3 py-2 text-sm outline-none focus:border-cyan-500/50"
+              className="w-full rounded-xl bg-ink/5 border border-ink/10 px-3 py-2 text-sm outline-none focus:border-accent/50"
             />
           </label>
         )}
 
-        {error && <div className="text-sm text-red-400">{error}</div>}
+        {error && <div className="text-sm text-red-600">{error}</div>}
 
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-md bg-cyan-500 text-black font-medium py-2 text-sm hover:bg-cyan-400 disabled:opacity-50"
+          className="w-full rounded-xl bg-accent text-white font-medium py-2 text-sm hover:bg-accent/90 disabled:opacity-50"
         >
           {busy ? '…' : mode === 'login' ? 'Sign in' : 'Create org'}
         </button>
@@ -93,7 +93,7 @@ export default function Login() {
             setMode(mode === 'login' ? 'register' : 'login');
             setError(null);
           }}
-          className="w-full text-xs text-white/50 hover:text-white/80"
+          className="w-full text-xs text-ink/50 hover:text-ink/80"
         >
           {mode === 'login' ? 'Need an org? Register' : 'Have an account? Sign in'}
         </button>

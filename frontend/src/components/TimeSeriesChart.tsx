@@ -5,7 +5,7 @@ export interface Series {
   points: Array<[number, number]>; // [unix seconds, value]
 }
 
-const COLORS = ['#22d3ee', '#a78bfa', '#fbbf24', '#34d399', '#f87171', '#60a5fa'];
+const COLORS = ['#007aff', '#af52de', '#ff9500', '#34c759', '#ff3b30', '#5ac8fa'];
 
 /**
  * A small inline-SVG line chart. Deliberately dependency-free: the whole job is
@@ -40,7 +40,7 @@ export default function TimeSeriesChart({
     return (
       <div
         style={{ height }}
-        className="flex items-center justify-center rounded-md border border-white/10 text-xs text-white/30"
+        className="flex items-center justify-center rounded-xl border border-ink/10 text-xs text-ink/30"
       >
         No samples in this window.
       </div>
@@ -57,12 +57,12 @@ export default function TimeSeriesChart({
   const gridLines = [0, 0.25, 0.5, 0.75, 1].map((f) => view.maxY * f);
 
   return (
-    <div className="rounded-md border border-white/10 bg-[#0d1117] p-2">
+    <div className="rounded-xl border border-ink/10 bg-surface p-2">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height }}>
         {gridLines.map((value) => (
           <g key={value}>
-            <line x1={padL} x2={W - 8} y1={y(value)} y2={y(value)} stroke="rgba(255,255,255,0.06)" />
-            <text x={4} y={y(value) + 4} fill="rgba(255,255,255,0.35)" fontSize="10">
+            <line x1={padL} x2={W - 8} y1={y(value)} y2={y(value)} stroke="rgba(0,0,0,0.06)" />
+            <text x={4} y={y(value) + 4} fill="rgba(0,0,0,0.4)" fontSize="10">
               {value.toFixed(0)}
               {unit}
             </text>
@@ -73,14 +73,14 @@ export default function TimeSeriesChart({
             key={s.label}
             fill="none"
             stroke={COLORS[i % COLORS.length]}
-            strokeWidth="1.6"
+            strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
             points={s.points.map(([t, v]) => `${x(t)},${y(v)}`).join(' ')}
           />
         ))}
       </svg>
       <div className="flex flex-wrap gap-3 px-2 pt-1">
         {series.map((s, i) => (
-          <span key={s.label} className="flex items-center gap-1.5 text-[11px] text-white/50">
+          <span key={s.label} className="flex items-center gap-1.5 text-[11px] text-ink/50">
             <span
               className="inline-block h-2 w-2 rounded-full"
               style={{ background: COLORS[i % COLORS.length] }}

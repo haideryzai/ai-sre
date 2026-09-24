@@ -4,7 +4,9 @@
  *   tsx src/db/migrate.ts down  -> NOT supported (forward-only); prints notice
  *
  * Each file in migrations/ is applied once, inside a transaction, and recorded
- * in the schema_migrations table.
+ * in the schema_migrations table. Files are written idempotently (IF NOT EXISTS
+ * etc.) so re-applying one against a schema that already has its objects is a
+ * no-op rather than a failure, and `docker compose up` can always re-run this.
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -14,6 +16,8 @@ import { logger } from '../config/logger.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = join(__dirname, 'migrations');
+// Arbitrary constant; serialises concurrent runners (e.g. two compose projects).
+const LOCK_KEY = 7_345_001;
 
 async function ensureTable(): Promise<void> {
   await pool.query(`
@@ -29,6 +33,17 @@ async function applied(): Promise<Set<string>> {
 }
 
 async function up(): Promise<void> {
+  const lock = await pool.connect();
+  try {
+    await lock.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
+    await applyPending();
+  } finally {
+    await lock.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => {});
+    lock.release();
+  }
+}
+
+async function applyPending(): Promise<void> {
   await ensureTable();
   const done = await applied();
   const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();
@@ -41,7 +56,10 @@ async function up(): Promise<void> {
     try {
       await client.query('BEGIN');
       await client.query(sql);
-      await client.query('INSERT INTO schema_migrations(name) VALUES ($1)', [file]);
+      await client.query(
+        'INSERT INTO schema_migrations(name) VALUES ($1) ON CONFLICT (name) DO NOTHING',
+        [file],
+      );
       await client.query('COMMIT');
       logger.info({ file }, 'migration applied');
       count++;

@@ -19,8 +19,8 @@ export default function Settings() {
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={`rounded-md px-2.5 py-1 text-xs ${
-                tab === t ? 'bg-cyan-500/15 text-cyan-300' : 'text-white/50 hover:bg-white/5'
+              className={`rounded-xl px-2.5 py-1 text-xs ${
+                tab === t ? 'bg-accent/15 text-accent' : 'text-ink/50 hover:bg-ink/5'
               }`}
             >
               {t}
@@ -86,15 +86,15 @@ function ServersTab() {
       <ErrorNote error={create.error} />
 
       {created && (
-        <Card className="p-4 space-y-2 border-cyan-500/30">
+        <Card className="p-4 space-y-2 border-accent/30">
           <div className="text-sm">
             Enrollment token for <span className="mono">{created.server.name}</span> — shown once.
           </div>
-          <pre className="overflow-x-auto rounded bg-black/40 p-2 text-[11px] mono text-cyan-300">
+          <pre className="overflow-x-auto rounded bg-ink/5 p-2 text-[11px] mono text-accent">
             {created.enrollment_token}
           </pre>
-          <div className="text-xs text-white/50">Run this on that machine:</div>
-          <pre className="overflow-x-auto rounded bg-black/40 p-2 text-[11px] mono text-white/60">
+          <div className="text-xs text-ink/50">Run this on that machine:</div>
+          <pre className="overflow-x-auto rounded bg-ink/5 p-2 text-[11px] mono text-ink/60">
 {`docker run -d --pid=host \\
   -v /var/log:/var/log:ro \\
   -v /var/run/docker.sock:/var/run/docker.sock \\
@@ -102,7 +102,7 @@ function ServersTab() {
   --backend-url=${window.location.origin.replace(/:\d+$/, ':4000')} \\
   --enroll-token=${created.enrollment_token}`}
           </pre>
-          <div className="text-[11px] text-white/30">
+          <div className="text-[11px] text-ink/30">
             Mounting the Docker socket is what enables container remediation; leave it out for a
             metrics-and-logs-only agent, or pass <span className="mono">--read-only</span> to refuse
             every mutating action on that host.
@@ -116,7 +116,7 @@ function ServersTab() {
           <div key={s.id} className="flex items-center gap-3 px-4 py-3 text-sm">
             <span className="flex-1 truncate">
               {s.name}
-              {s.hostname && <span className="ml-2 text-xs text-white/30 mono">{s.hostname}</span>}
+              {s.hostname && <span className="ml-2 text-xs text-ink/30 mono">{s.hostname}</span>}
             </span>
             <Badge value={s.status ?? 'unknown'} />
           </div>
@@ -182,7 +182,7 @@ function MembersTab() {
       </form>
       <ErrorNote error={invite.error} />
       {invite.data?.status === 'pending' && (
-        <div className="text-xs text-amber-300">
+        <div className="text-xs text-amber-600">
           That person has no account yet. They must register first, then add them again.
         </div>
       )}
@@ -240,7 +240,7 @@ function PolicyTab() {
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-white/40">
+      <p className="text-xs text-ink/40">
         Default deny: an action with no allow row cannot be approved by that role. Pre-approve runs
         the action as soon as the agent proposes it — the proposal, the policy check and the audit
         record still happen, only the click does not.
@@ -249,7 +249,7 @@ function PolicyTab() {
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs text-white/40">
+            <tr className="text-left text-xs text-ink/40">
               <th className="px-4 py-2 font-normal">Action</th>
               {POLICY_ROLES.map((r) => (
                 <th key={r} className="px-4 py-2 font-normal">
@@ -260,14 +260,14 @@ function PolicyTab() {
           </thead>
           <tbody>
             {MUTATING_ACTIONS.map((action) => (
-              <tr key={action} className="border-t border-white/5">
+              <tr key={action} className="border-t border-ink/5">
                 <td className="px-4 py-2 mono text-xs">{action}</td>
                 {POLICY_ROLES.map((role) => {
                   const state = current(role, action);
                   return (
                     <td key={role} className="px-4 py-2">
                       <div className="flex items-center gap-3">
-                        <label className="flex items-center gap-1 text-[11px] text-white/50">
+                        <label className="flex items-center gap-1 text-[11px] text-ink/50">
                           <input
                             type="checkbox"
                             checked={state.allow}
@@ -282,7 +282,7 @@ function PolicyTab() {
                         </label>
                         <label
                           className={`flex items-center gap-1 text-[11px] ${
-                            state.allow ? 'text-amber-300/70' : 'text-white/20'
+                            state.allow ? 'text-amber-600/70' : 'text-ink/20'
                           }`}
                         >
                           <input
@@ -333,7 +333,7 @@ function DatabasesTab() {
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-white/40">
+      <p className="text-xs text-ink/40">
         Use a role with SELECT and nothing else. The backend also opens every agent query in a READ
         ONLY transaction, rejects anything that is not a single SELECT, and caps the rows — but the
         grant is the lock that matters.
@@ -370,7 +370,7 @@ function DatabasesTab() {
         {connections.data?.map((c) => (
           <div key={c.id} className="flex items-center gap-3 px-4 py-3 text-sm">
             <span className="flex-1 truncate">{c.name}</span>
-            <span className="text-xs text-white/30 mono">{c.engine}</span>
+            <span className="text-xs text-ink/30 mono">{c.engine}</span>
             <Button variant="danger" onClick={() => revoke.mutate(c.id)}>
               Revoke
             </Button>
@@ -407,24 +407,24 @@ function EngineTab() {
     <div className="space-y-4">
       <Card className="p-4 space-y-2">
         <div className="text-sm font-medium">LLM provider</div>
-        {llm.isLoading && <div className="text-xs text-white/40">Checking…</div>}
+        {llm.isLoading && <div className="text-xs text-ink/40">Checking…</div>}
         {llm.data && (
           <div className="text-sm">
             {llm.data.reachable ? (
               <>
-                <span className="mono text-cyan-300">{llm.data.provider}</span>
+                <span className="mono text-accent">{llm.data.provider}</span>
                 {llm.data.provider === 'mock' && (
-                  <span className="ml-2 text-xs text-amber-300">
+                  <span className="ml-2 text-xs text-amber-600">
                     canned responses — set LLM_PROVIDER and an API key in .env for real reasoning
                   </span>
                 )}
               </>
             ) : (
-              <span className="text-red-400">Agent engine unreachable: {llm.data.error}</span>
+              <span className="text-red-600">Agent engine unreachable: {llm.data.error}</span>
             )}
           </div>
         )}
-        <div className="text-[11px] text-white/30">
+        <div className="text-[11px] text-ink/30">
           Configured by environment, not here: the keys belong in .env, never in the database.
         </div>
       </Card>
@@ -449,8 +449,8 @@ function EngineTab() {
 function Line({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex gap-2 text-xs">
-      <span className="w-40 shrink-0 text-white/40">{label}</span>
-      <span className="mono text-white/70">{children}</span>
+      <span className="w-40 shrink-0 text-ink/40">{label}</span>
+      <span className="mono text-ink/70">{children}</span>
     </div>
   );
 }

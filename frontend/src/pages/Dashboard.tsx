@@ -12,24 +12,24 @@ import type {
 } from '../types';
 
 const serverColor: Record<string, string> = {
-  healthy: 'text-emerald-400',
-  warning: 'text-amber-300',
-  critical: 'text-red-400',
-  offline: 'text-white/40',
-  pending: 'text-white/40',
+  healthy: 'text-emerald-600',
+  warning: 'text-amber-600',
+  critical: 'text-red-600',
+  offline: 'text-ink/40',
+  pending: 'text-ink/40',
 };
 
 const statusColor: Record<string, string> = {
-  completed: 'text-emerald-400',
-  running: 'text-cyan-300',
-  failed: 'text-red-400',
+  completed: 'text-emerald-600',
+  running: 'text-accent',
+  failed: 'text-red-600',
 };
 
 const verdictTone: Record<string, string> = {
-  at_risk: 'text-red-300',
-  over_provisioned: 'text-amber-300',
-  healthy: 'text-emerald-400',
-  unknown: 'text-white/40',
+  at_risk: 'text-red-600',
+  over_provisioned: 'text-amber-600',
+  healthy: 'text-emerald-600',
+  unknown: 'text-ink/40',
 };
 
 export default function Dashboard() {
@@ -66,7 +66,7 @@ export default function Dashboard() {
         <h1 className="text-xl font-semibold">Dashboard</h1>
         <Link
           to="/chat"
-          className="rounded-md bg-cyan-500 text-black text-sm font-medium px-3 py-1.5 hover:bg-cyan-400"
+          className="rounded-xl bg-accent text-white text-sm font-medium px-3 py-1.5 hover:bg-accent/90"
         >
           New investigation
         </Link>
@@ -86,17 +86,17 @@ export default function Dashboard() {
 
       {(incidents.data?.length ?? 0) > 0 && (
         <section>
-          <h2 className="text-sm font-medium text-white/60 mb-2">Open incidents</h2>
-          <div className="rounded-lg border border-white/10 divide-y divide-white/5">
+          <h2 className="text-sm font-medium text-ink/60 mb-2">Open incidents</h2>
+          <div className="rounded-2xl border border-ink/10 divide-y divide-ink/5">
             {incidents.data?.slice(0, 5).map((incident) => (
               <Link
                 key={incident.id}
                 to={`/incidents/${incident.id}`}
-                className="flex items-center gap-3 px-4 py-3 hover:bg-white/5"
+                className="flex items-center gap-3 px-4 py-3 hover:bg-ink/5"
               >
                 <Badge value={incident.severity} />
                 <span className="flex-1 truncate text-sm">{incident.title}</span>
-                <span className="text-xs text-white/30 mono">{timeAgo(incident.created_at)}</span>
+                <span className="text-xs text-ink/30 mono">{timeAgo(incident.created_at)}</span>
               </Link>
             ))}
           </div>
@@ -104,8 +104,8 @@ export default function Dashboard() {
       )}
 
       <section>
-        <h2 className="text-sm font-medium text-white/60 mb-2">Servers</h2>
-        <div className="rounded-lg border border-white/10 divide-y divide-white/5">
+        <h2 className="text-sm font-medium text-ink/60 mb-2">Servers</h2>
+        <div className="rounded-2xl border border-ink/10 divide-y divide-ink/5">
           {servers.isLoading && <Row muted>Loading…</Row>}
           {servers.data?.length === 0 && (
             <Row muted>
@@ -118,13 +118,13 @@ export default function Dashboard() {
               <span className="truncate text-sm">
                 {s.name}
                 {s.labels?.local && (
-                  <span className="ml-2 text-[10px] uppercase tracking-wide text-white/30">
+                  <span className="ml-2 text-[10px] uppercase tracking-wide text-ink/30">
                     this host
                   </span>
                 )}
-                {s.hostname && <span className="ml-2 text-xs text-white/30 mono">{s.hostname}</span>}
+                {s.hostname && <span className="ml-2 text-xs text-ink/30 mono">{s.hostname}</span>}
               </span>
-              <span className={`ml-4 shrink-0 text-xs mono ${serverColor[s.status ?? ''] ?? 'text-white/40'}`}>
+              <span className={`ml-4 shrink-0 text-xs mono ${serverColor[s.status ?? ''] ?? 'text-ink/40'}`}>
                 {s.status ?? 'unknown'}
               </span>
             </div>
@@ -134,16 +134,16 @@ export default function Dashboard() {
 
       {attention.length > 0 && (
         <section>
-          <h2 className="text-sm font-medium text-white/60 mb-2">
+          <h2 className="text-sm font-medium text-ink/60 mb-2">
             Capacity &amp; cost
-            <span className="ml-2 text-xs font-normal text-white/30">
+            <span className="ml-2 text-xs font-normal text-ink/30">
               last {capacity.data?.window}
               {capacity.data?.potential_saving
                 ? ` · up to ${capacity.data.potential_saving}/mo recoverable`
                 : ''}
             </span>
           </h2>
-          <div className="rounded-lg border border-white/10 divide-y divide-white/5">
+          <div className="rounded-2xl border border-ink/10 divide-y divide-ink/5">
             {attention.map((s) => (
               <div key={s.server_id} className="px-4 py-3">
                 <div className="flex items-center gap-3 text-sm">
@@ -152,7 +152,7 @@ export default function Dashboard() {
                     {s.verdict.replace('_', ' ')}
                   </span>
                 </div>
-                <div className="mt-1 text-xs text-white/40">{s.recommendation}</div>
+                <div className="mt-1 text-xs text-ink/40">{s.recommendation}</div>
               </div>
             ))}
           </div>
@@ -160,8 +160,8 @@ export default function Dashboard() {
       )}
 
       <section>
-        <h2 className="text-sm font-medium text-white/60 mb-2">Recent changes</h2>
-        <div className="rounded-lg border border-white/10 divide-y divide-white/5">
+        <h2 className="text-sm font-medium text-ink/60 mb-2">Recent changes</h2>
+        <div className="rounded-2xl border border-ink/10 divide-y divide-ink/5">
           {events.data?.length === 0 && (
             <Row muted>
               No deploys recorded. POST them to <code className="mono">/events</code> from CI —
@@ -172,26 +172,26 @@ export default function Dashboard() {
             <div key={e.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
               <Badge value={e.kind} />
               <span className="flex-1 truncate">{e.title}</span>
-              <span className="text-xs text-white/30 mono">{timeAgo(e.occurred_at)}</span>
+              <span className="text-xs text-ink/30 mono">{timeAgo(e.occurred_at)}</span>
             </div>
           ))}
         </div>
       </section>
 
       <section>
-        <h2 className="text-sm font-medium text-white/60 mb-2">Recent investigations</h2>
-        <div className="rounded-lg border border-white/10 divide-y divide-white/5">
+        <h2 className="text-sm font-medium text-ink/60 mb-2">Recent investigations</h2>
+        <div className="rounded-2xl border border-ink/10 divide-y divide-ink/5">
           {investigations.isLoading && <Row muted>Loading…</Row>}
           {investigations.data?.length === 0 && <Row muted>No investigations yet.</Row>}
           {investigations.data?.slice(0, 8).map((inv: Investigation) => (
             <Link
               key={inv.id}
               to={`/chat/${inv.id}`}
-              className="flex items-center justify-between px-4 py-3 hover:bg-white/5"
+              className="flex items-center justify-between px-4 py-3 hover:bg-ink/5"
             >
               <span className="truncate text-sm">{inv.question}</span>
               <span
-                className={`ml-4 shrink-0 text-xs mono ${statusColor[inv.status] ?? 'text-white/40'}`}
+                className={`ml-4 shrink-0 text-xs mono ${statusColor[inv.status] ?? 'text-ink/40'}`}
               >
                 {inv.status}
               </span>
@@ -215,10 +215,10 @@ function Stat({
   to?: string;
 }) {
   const body = (
-    <div className="rounded-lg border border-white/10 bg-[#0d1117] p-4 h-full">
+    <div className="rounded-2xl border border-ink/10 bg-surface p-4 h-full">
       <div className="text-2xl font-semibold">{value}</div>
-      <div className="text-xs text-white/50">{label}</div>
-      {hint && <div className="text-[10px] text-white/30 mt-1">{hint}</div>}
+      <div className="text-xs text-ink/50">{label}</div>
+      {hint && <div className="text-[10px] text-ink/30 mt-1">{hint}</div>}
     </div>
   );
   return to ? (
@@ -231,5 +231,5 @@ function Stat({
 }
 
 function Row({ children, muted }: { children: React.ReactNode; muted?: boolean }) {
-  return <div className={`px-4 py-3 text-sm ${muted ? 'text-white/40' : ''}`}>{children}</div>;
+  return <div className={`px-4 py-3 text-sm ${muted ? 'text-ink/40' : ''}`}>{children}</div>;
 }

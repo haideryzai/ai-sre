@@ -38,10 +38,10 @@ export default function Approvals() {
       <ErrorNote error={decide.error} />
 
       <section className="space-y-3">
-        <h2 className="text-sm font-medium text-white/60">Pending proposals</h2>
+        <h2 className="text-sm font-medium text-ink/60">Pending proposals</h2>
         {pending.isLoading && <Empty>Loading…</Empty>}
         {pending.data?.length === 0 && (
-          <Card className="p-4 text-sm text-white/40">
+          <Card className="p-4 text-sm text-ink/40">
             Nothing waiting. Proposals appear here when an investigation recommends a
             mutating action.
           </Card>
@@ -49,16 +49,16 @@ export default function Approvals() {
         {pending.data?.map((p) => (
           <Card key={p.id} className="p-4 space-y-2 border-amber-500/20">
             <div className="flex items-center gap-2">
-              <span className="mono text-sm text-amber-300">{p.action}</span>
+              <span className="mono text-sm text-amber-600">{p.action}</span>
               {p.confidence !== null && (
-                <span className="text-xs text-white/40 mono">
+                <span className="text-xs text-ink/40 mono">
                   confidence {(p.confidence * 100).toFixed(0)}%
                 </span>
               )}
-              <span className="ml-auto text-xs text-white/30 mono">{timeAgo(p.created_at)}</span>
+              <span className="ml-auto text-xs text-ink/30 mono">{timeAgo(p.created_at)}</span>
             </div>
-            {p.rationale && <p className="text-sm text-white/70">{p.rationale}</p>}
-            <pre className="overflow-x-auto rounded bg-black/40 p-2 text-[11px] mono text-white/50">
+            {p.rationale && <p className="text-sm text-ink/70">{p.rationale}</p>}
+            <pre className="overflow-x-auto rounded bg-ink/5 p-2 text-[11px] mono text-ink/50">
               {JSON.stringify(p.target, null, 2)}
             </pre>
             <div className="flex items-center gap-2">
@@ -79,7 +79,7 @@ export default function Approvals() {
               {acted[p.id] && <Badge value={acted[p.id]} />}
               <Link
                 to={`/chat/${p.investigation_id}`}
-                className="ml-auto text-xs text-cyan-300 hover:underline"
+                className="ml-auto text-xs text-accent hover:underline"
               >
                 See the investigation →
               </Link>
@@ -89,7 +89,7 @@ export default function Approvals() {
       </section>
 
       <section className="space-y-2">
-        <h2 className="text-sm font-medium text-white/60">Execution history</h2>
+        <h2 className="text-sm font-medium text-ink/60">Execution history</h2>
         <List>
           {executions.isLoading && <Empty>Loading…</Empty>}
           {executions.data?.length === 0 && <Empty>No action has been executed yet.</Empty>}
@@ -97,10 +97,10 @@ export default function Approvals() {
             <div key={e.id} className="flex items-center gap-3 px-4 py-3 text-sm">
               <Badge value={e.status} />
               <span className="mono">{e.action}</span>
-              <span className="text-xs text-white/40">
+              <span className="text-xs text-ink/40">
                 {e.executed_by_email ?? 'auto-approval policy'}
               </span>
-              <span className="ml-auto text-xs text-white/30 mono">{timeAgo(e.started_at)}</span>
+              <span className="ml-auto text-xs text-ink/30 mono">{timeAgo(e.started_at)}</span>
             </div>
           ))}
         </List>

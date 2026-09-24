@@ -5,9 +5,9 @@ import { Empty, ErrorNote, List, Page, inputClass, timeAgo } from '../components
 import type { AuditEntry } from '../types';
 
 const actorTone: Record<string, string> = {
-  user: 'text-cyan-300',
-  agent: 'text-amber-300',
-  system: 'text-emerald-300',
+  user: 'text-accent',
+  agent: 'text-amber-600',
+  system: 'text-emerald-600',
 };
 
 /** Read-only by construction: the log is append-only (README §7.3), so this
@@ -39,17 +39,17 @@ export default function Audit() {
         {entries.data?.map((entry) => (
           <div key={entry.id} className="px-4 py-2.5 text-sm">
             <div className="flex items-center gap-3">
-              <span className={`text-[11px] mono ${actorTone[entry.actor_type] ?? 'text-white/40'}`}>
+              <span className={`text-[11px] mono ${actorTone[entry.actor_type] ?? 'text-ink/40'}`}>
                 {entry.actor_type}
               </span>
               <span className="mono">{entry.action}</span>
-              <span className="ml-auto text-xs text-white/30 mono">
+              <span className="ml-auto text-xs text-ink/30 mono">
                 {timeAgo(entry.created_at)}
               </span>
             </div>
             {(Object.keys(entry.target ?? {}).length > 0 ||
               Object.keys(entry.metadata ?? {}).length > 0) && (
-              <div className="mt-1 truncate text-[11px] mono text-white/30">
+              <div className="mt-1 truncate text-[11px] mono text-ink/30">
                 {JSON.stringify({ ...entry.target, ...entry.metadata })}
               </div>
             )}

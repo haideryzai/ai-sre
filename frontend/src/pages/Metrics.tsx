@@ -132,8 +132,8 @@ export default function Metrics() {
                 setPreset(p);
                 setQuery(p.query);
               }}
-              className={`rounded-md px-2.5 py-1 text-xs ${
-                preset.label === p.label ? 'bg-cyan-500/15 text-cyan-300' : 'text-white/50 hover:bg-white/5'
+              className={`rounded-xl px-2.5 py-1 text-xs ${
+                preset.label === p.label ? 'bg-accent/15 text-accent' : 'text-ink/50 hover:bg-ink/5'
               }`}
             >
               {p.label}
@@ -145,8 +145,8 @@ export default function Metrics() {
             <button
               key={w.label}
               onClick={() => setWindowIdx(i)}
-              className={`rounded-md px-2.5 py-1 text-xs ${
-                windowIdx === i ? 'bg-cyan-500/15 text-cyan-300' : 'text-white/50 hover:bg-white/5'
+              className={`rounded-xl px-2.5 py-1 text-xs ${
+                windowIdx === i ? 'bg-accent/15 text-accent' : 'text-ink/50 hover:bg-ink/5'
               }`}
             >
               {w.label}
@@ -167,7 +167,7 @@ export default function Metrics() {
       <TimeSeriesChart series={series} unit={preset.unit} max={preset.max} />
 
       <section className="space-y-2">
-        <h2 className="text-sm font-medium text-white/60">Logs</h2>
+        <h2 className="text-sm font-medium text-ink/60">Logs</h2>
         <input
           value={logql}
           onChange={(e) => setLogql(e.target.value)}
@@ -178,16 +178,16 @@ export default function Metrics() {
         <ErrorNote error={logs.error} />
         <Card className="max-h-80 overflow-auto p-3">
           {lines.length === 0 ? (
-            <div className="text-xs text-white/30">No lines in this window.</div>
+            <div className="text-xs text-ink/30">No lines in this window.</div>
           ) : (
-            <pre className="whitespace-pre-wrap text-[11px] mono leading-relaxed text-white/60">
+            <pre className="whitespace-pre-wrap text-[11px] mono leading-relaxed text-ink/60">
               {lines.map((l) => `${new Date(l.ts).toLocaleTimeString()}  ${l.line}`).join('\n')}
             </pre>
           )}
         </Card>
       </section>
 
-      <p className="text-xs text-white/30">
+      <p className="text-xs text-ink/30">
         Grafana is running alongside this stack on port 3001 with the same Prometheus and Loki
         sources, for anything this view does not cover yet.
       </p>

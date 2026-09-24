@@ -5,9 +5,9 @@ import type { ReactNode } from 'react';
 
 export function Page({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <div className="p-6 space-y-6 max-w-5xl">
+    <div className="px-6 py-8 space-y-6 max-w-5xl">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold">{title}</h1>
+        <h1 className="text-[28px] font-bold tracking-tight">{title}</h1>
         {actions}
       </div>
       {children}
@@ -16,38 +16,38 @@ export function Page({ title, actions, children }: { title: string; actions?: Re
 }
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-lg border border-white/10 bg-[#0d1117] ${className}`}>{children}</div>;
+  return <div className={`rounded-2xl bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-ink/5 ${className}`}>{children}</div>;
 }
 
 export function List({ children }: { children: ReactNode }) {
-  return <div className="rounded-lg border border-white/10 divide-y divide-white/5">{children}</div>;
+  return <div className="rounded-2xl bg-surface ring-1 ring-ink/5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] divide-y divide-ink/5 overflow-hidden">{children}</div>;
 }
 
 export function Row({ children, muted }: { children: ReactNode; muted?: boolean }) {
-  return <div className={`px-4 py-3 text-sm ${muted ? 'text-white/40' : ''}`}>{children}</div>;
+  return <div className={`px-4 py-3 text-sm ${muted ? 'text-ink/40' : ''}`}>{children}</div>;
 }
 
 const severityTone: Record<string, string> = {
-  critical: 'border-red-500/40 bg-red-500/10 text-red-300',
-  major: 'border-orange-500/40 bg-orange-500/10 text-orange-300',
-  minor: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-  info: 'border-white/15 bg-white/5 text-white/60',
-  open: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
-  investigating: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
-  mitigated: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-  resolved: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-  pending: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-  approved: 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300',
-  executed: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-  succeeded: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-  rejected: 'border-white/15 bg-white/5 text-white/50',
-  failed: 'border-red-500/40 bg-red-500/10 text-red-300',
+  critical: 'border-transparent bg-red-500/10 text-red-600',
+  major: 'border-transparent bg-orange-500/10 text-orange-600',
+  minor: 'border-transparent bg-amber-500/10 text-amber-600',
+  info: 'border-transparent bg-ink/5 text-ink/60',
+  open: 'border-accent/40 bg-accent/10 text-accent',
+  investigating: 'border-accent/40 bg-accent/10 text-accent',
+  mitigated: 'border-transparent bg-amber-500/10 text-amber-600',
+  resolved: 'border-transparent bg-emerald-500/10 text-emerald-600',
+  pending: 'border-transparent bg-amber-500/10 text-amber-600',
+  approved: 'border-accent/40 bg-accent/10 text-accent',
+  executed: 'border-transparent bg-emerald-500/10 text-emerald-600',
+  succeeded: 'border-transparent bg-emerald-500/10 text-emerald-600',
+  rejected: 'border-ink/15 bg-ink/5 text-ink/50',
+  failed: 'border-transparent bg-red-500/10 text-red-600',
 };
 
 export function Badge({ value }: { value: string }) {
-  const tone = severityTone[value] ?? 'border-white/15 bg-white/5 text-white/60';
+  const tone = severityTone[value] ?? 'border-transparent bg-ink/5 text-ink/60';
   return (
-    <span className={`rounded-full border px-2 py-0.5 text-[11px] mono ${tone}`}>{value}</span>
+    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${tone}`}>{value}</span>
   );
 }
 
@@ -66,16 +66,16 @@ export function Button({
 }) {
   const tone =
     variant === 'primary'
-      ? 'bg-cyan-500 text-black hover:bg-cyan-400'
+      ? 'bg-accent text-white hover:bg-accent/90'
       : variant === 'danger'
-        ? 'border border-red-500/40 text-red-300 hover:bg-red-500/10'
-        : 'border border-white/10 text-white/70 hover:bg-white/5';
+        ? 'bg-red-500/10 text-red-600 hover:bg-red-500/15'
+        : 'bg-ink/5 text-accent hover:bg-ink/10';
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50 ${tone}`}
+      className={`rounded-full px-4 py-1.5 text-sm font-medium transition active:scale-[0.97] disabled:opacity-50 ${tone}`}
     >
       {children}
     </button>
@@ -85,14 +85,14 @@ export function Button({
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block space-y-1">
-      <span className="text-xs text-white/50">{label}</span>
+      <span className="text-xs text-ink/50">{label}</span>
       {children}
     </label>
   );
 }
 
 export const inputClass =
-  'w-full rounded-md bg-black/30 border border-white/10 px-3 py-2 text-sm outline-none focus:border-cyan-500/50';
+  'w-full rounded-xl bg-ink/5 border border-transparent px-3 py-2 text-sm outline-none transition focus:bg-surface focus:border-accent/50 focus:ring-4 focus:ring-accent/10';
 
 export function Empty({ children }: { children: ReactNode }) {
   return <Row muted>{children}</Row>;
@@ -100,7 +100,7 @@ export function Empty({ children }: { children: ReactNode }) {
 
 export function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null;
-  return <div className="text-sm text-red-400">{(error as Error).message}</div>;
+  return <div className="text-sm text-red-600">{(error as Error).message}</div>;
 }
 
 export function timeAgo(iso: string): string {

@@ -31,8 +31,8 @@ export default function Incidents() {
             <button
               key={f.value}
               onClick={() => setFilter(f.value)}
-              className={`rounded-md px-2.5 py-1 text-xs ${
-                filter === f.value ? 'bg-cyan-500/15 text-cyan-300' : 'text-white/50 hover:bg-white/5'
+              className={`rounded-xl px-2.5 py-1 text-xs ${
+                filter === f.value ? 'bg-accent/15 text-accent' : 'text-ink/50 hover:bg-ink/5'
               }`}
             >
               {f.label}
@@ -54,18 +54,18 @@ export default function Incidents() {
           <Link
             key={incident.id}
             to={`/incidents/${incident.id}`}
-            className="block px-4 py-3 hover:bg-white/5"
+            className="block px-4 py-3 hover:bg-ink/5"
           >
             <div className="flex items-center gap-3">
               <Badge value={incident.severity} />
               <span className="flex-1 truncate text-sm">{incident.title}</span>
               <Badge value={incident.status} />
-              <span className="w-20 shrink-0 text-right text-xs text-white/30 mono">
+              <span className="w-20 shrink-0 text-right text-xs text-ink/30 mono">
                 {timeAgo(incident.created_at)}
               </span>
             </div>
             {incident.root_cause && (
-              <div className="mt-1 truncate text-xs text-white/40">{incident.root_cause}</div>
+              <div className="mt-1 truncate text-xs text-ink/40">{incident.root_cause}</div>
             )}
           </Link>
         ))}

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, streamSse } from '../lib/api';
 import type { Investigation, Server, StreamEvent } from '../types';
+import Markdown from '../components/Markdown';
 
 type TimelineItem =
   | { kind: 'step'; node: string; status: 'running' | 'done' }
@@ -146,82 +147,136 @@ export default function InvestigationPage() {
     streamRun(inv.id);
   }
 
+  const busy = running && !summary && !answer;
+
   return (
     <div className="flex flex-col h-full">
-      <div className="border-b border-white/10 px-6 py-3">
-        <h1 className="text-sm font-medium">
+      <header className="sticky top-0 z-10 border-b border-ink/5 bg-canvas/80 backdrop-blur-xl px-6 py-3 text-center">
+        <h1 className="truncate text-[15px] font-semibold">
           {meta ? meta.question : 'New investigation'}
         </h1>
-        {meta && (
-          <p className="text-xs text-white/40 mono">
-            {meta.status} · {new Date(meta.created_at).toLocaleString()}
-          </p>
-        )}
-      </div>
+        <p className="text-xs text-ink/40">
+          {meta
+            ? `${meta.status} · ${new Date(meta.created_at).toLocaleString()}`
+            : 'AI Chat'}
+        </p>
+      </header>
 
-      <div ref={scrollRef} className="flex-1 overflow-auto px-6 py-4 space-y-2">
-        {timeline.length === 0 && !answer && !summary && (
-          <div className="text-sm text-white/40">
-            {meta
-              ? 'Open — press Re-run to stream the investigation.'
-              : 'Ask an operational question below. The agent will investigate live.'}
-          </div>
-        )}
-
-        {timeline.map((it, i) => (
-          <TimelineRow key={i} item={it} />
-        ))}
-
-        {(answer || summary) && (
-          <div className="mt-3 rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-4">
-            <div className="text-xs uppercase tracking-wide text-cyan-300/70 mb-1">Diagnosis</div>
-            <div className="text-sm whitespace-pre-wrap leading-relaxed">
-              {summary ?? answer}
-              {running && !summary && <span className="animate-pulse">▌</span>}
+      <div ref={scrollRef} className="flex-1 overflow-auto">
+        <div className="mx-auto max-w-3xl px-4 py-6 space-y-4">
+          {!meta && timeline.length === 0 && !answer && !summary && (
+            <div className="pt-16 text-center">
+              <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-[#5ac8fa] to-accent text-xl text-white shadow-md">
+                ✦
+              </div>
+              <div className="text-lg font-semibold">Ask your infrastructure anything</div>
+              <div className="mt-1 text-sm text-ink/50">
+                The agent investigates live and explains what it finds.
+              </div>
             </div>
-          </div>
-        )}
+          )}
+
+          {meta && (
+            <div className="flex justify-end">
+              <div className="max-w-[80%] rounded-[20px] rounded-br-md bg-accent px-4 py-2 text-[15px] text-white shadow-sm">
+                {meta.question}
+              </div>
+            </div>
+          )}
+
+          {meta && timeline.length === 0 && !answer && !summary && !running && (
+            <div className="text-center text-xs text-ink/40">
+              Press Re-run to stream the investigation.
+            </div>
+          )}
+
+          {timeline.length > 0 && (
+            <div className="rounded-2xl bg-surface/70 px-4 py-3 ring-1 ring-ink/5 space-y-2">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-ink/40">
+                Activity
+              </div>
+              {timeline.map((it, i) => (
+                <TimelineRow key={i} item={it} />
+              ))}
+            </div>
+          )}
+
+          {busy && (
+            <div className="flex">
+              <div className="flex gap-1 rounded-[20px] rounded-bl-md bg-surface px-4 py-3 shadow-sm ring-1 ring-ink/5">
+                {[0, 150, 300].map((d) => (
+                  <span
+                    key={d}
+                    className="h-2 w-2 animate-bounce rounded-full bg-ink/30"
+                    style={{ animationDelay: `${d}ms` }}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(answer || summary) && (
+            <div className="flex">
+              <div className="max-w-[90%] rounded-[20px] rounded-bl-md bg-surface px-4 py-3 shadow-sm ring-1 ring-ink/5">
+                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-accent">
+                  Diagnosis
+                </div>
+                <Markdown>{summary ?? answer}</Markdown>
+                {running && !summary && (
+                  <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-accent" />
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
-      <form onSubmit={onAsk} className="border-t border-white/10 p-4 space-y-2">
-        {meta && (
-          <button
-            type="button"
-            onClick={() => id && streamRun(id)}
-            disabled={running}
-            className="text-xs rounded-md border border-white/10 px-3 py-1 text-white/70 hover:bg-white/5 disabled:opacity-50"
-          >
-            {running ? 'Streaming…' : 'Re-run investigation'}
-          </button>
-        )}
-        <div className="flex gap-2">
-          <select
-            value={serverId}
-            onChange={(e) => setServerId(e.target.value)}
-            disabled={!servers.data?.length}
-            className="w-44 rounded-md bg-black/30 border border-white/10 px-3 py-2 text-sm outline-none focus:border-cyan-500/50 disabled:opacity-50"
-          >
-            {!servers.data?.length && <option value="">No servers yet</option>}
-            {servers.data?.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-                {s.status && s.status !== 'healthy' ? ` (${s.status})` : ''}
-              </option>
-            ))}
-          </select>
-          <input
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Why is CPU high on web-1?"
-            className="flex-1 rounded-md bg-black/30 border border-white/10 px-3 py-2 text-sm outline-none focus:border-cyan-500/50"
-          />
-          <button
-            type="submit"
-            disabled={running || !question.trim()}
-            className="rounded-md bg-cyan-500 text-black font-medium px-4 text-sm hover:bg-cyan-400 disabled:opacity-50"
-          >
-            Ask
-          </button>
+      <form onSubmit={onAsk} className="border-t border-ink/5 bg-canvas/80 backdrop-blur-xl px-4 py-3">
+        <div className="mx-auto max-w-3xl space-y-2">
+          <div className="flex items-center gap-2">
+            <select
+              value={serverId}
+              onChange={(e) => setServerId(e.target.value)}
+              disabled={!servers.data?.length}
+              className="max-w-48 rounded-full bg-surface ring-1 ring-ink/10 px-3 py-1 text-xs font-medium text-ink/70 outline-none focus:ring-accent/50 disabled:opacity-50"
+            >
+              {!servers.data?.length && <option value="">No servers yet</option>}
+              {servers.data?.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                  {s.status && s.status !== 'healthy' ? ` (${s.status})` : ''}
+                </option>
+              ))}
+            </select>
+            {meta && (
+              <button
+                type="button"
+                onClick={() => id && streamRun(id)}
+                disabled={running}
+                className="rounded-full bg-surface ring-1 ring-ink/10 px-3 py-1 text-xs font-medium text-accent transition hover:bg-accent/5 active:scale-[0.97] disabled:opacity-50"
+              >
+                {running ? 'Streaming…' : '↻ Re-run'}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2 rounded-full bg-surface py-1 pl-4 pr-1 ring-1 ring-ink/10 transition focus-within:ring-accent/40 focus-within:ring-4">
+            <input
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="Why is CPU high on web-1?"
+              className="flex-1 bg-transparent py-1.5 text-[15px] outline-none placeholder:text-ink/30"
+            />
+            <button
+              type="submit"
+              aria-label="Ask"
+              disabled={running || !question.trim()}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-white transition hover:bg-accent/90 active:scale-95 disabled:bg-ink/15"
+            >
+              <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" />
+              </svg>
+            </button>
+          </div>
         </div>
       </form>
     </div>
@@ -234,21 +289,21 @@ function TimelineRow({ item }: { item: TimelineItem }) {
       <div className="flex items-center gap-2 text-sm">
         <span
           className={`h-2 w-2 rounded-full ${
-            item.status === 'done' ? 'bg-emerald-400' : 'bg-cyan-400 animate-pulse'
+            item.status === 'done' ? 'bg-emerald-500' : 'bg-accent animate-pulse'
           }`}
         />
-        <span className="mono text-white/80">{item.node}</span>
-        <span className="text-xs text-white/40">{item.status}</span>
+        <span className="text-ink/80">{item.node}</span>
+        <span className="text-xs text-ink/40">{item.status}</span>
       </div>
     );
   }
   if (item.kind === 'tool') {
     return (
-      <div className="ml-4 flex items-center gap-2 text-xs mono text-white/50">
-        <span className="text-amber-300/80">⛭ {item.tool}</span>
-        {item.args && <span className="text-white/30">{JSON.stringify(item.args)}</span>}
+      <div className="ml-4 flex items-center gap-2 text-xs mono text-ink/50 min-w-0">
+        <span className="shrink-0 text-amber-600">⛭ {item.tool}</span>
+        {item.args && <span className="truncate text-ink/30">{JSON.stringify(item.args)}</span>}
         {item.ms !== undefined && (
-          <span className={item.ok ? 'text-emerald-400/70' : 'text-red-400/70'}>
+          <span className={`shrink-0 ${item.ok ? 'text-emerald-600' : 'text-red-600'}`}>
             {item.ms}ms {item.ok ? 'ok' : 'err'}
           </span>
         )}
@@ -257,10 +312,10 @@ function TimelineRow({ item }: { item: TimelineItem }) {
   }
   if (item.kind === 'incident') {
     return (
-      <div className="ml-2 rounded-md border border-red-500/25 bg-red-500/5 p-3 text-sm">
-        <div className="font-medium text-red-300">Incident opened · {item.severity}</div>
-        <div className="text-xs text-white/60 mt-1">{item.title}</div>
-        <Link to="/incidents" className="mt-1 inline-block text-xs text-cyan-300 hover:underline">
+      <div className="rounded-xl bg-red-500/8 p-3 text-sm">
+        <div className="font-medium text-red-600">Incident opened · {item.severity}</div>
+        <div className="text-xs text-ink/60 mt-1">{item.title}</div>
+        <Link to="/incidents" className="mt-1 inline-block text-xs font-medium text-accent hover:underline">
           Open the incident center →
         </Link>
       </div>
@@ -268,17 +323,17 @@ function TimelineRow({ item }: { item: TimelineItem }) {
   }
   if (item.kind === 'proposal') {
     return (
-      <div className="ml-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
-        <div className="font-medium text-amber-300">Proposed: {item.action}</div>
-        <div className="text-xs text-white/60 mt-1">{item.rationale}</div>
-        <div className="text-xs text-white/40 mono mt-1">
+      <div className="rounded-xl bg-amber-500/10 p-3 text-sm">
+        <div className="font-medium text-amber-700">Proposed: {item.action}</div>
+        <Markdown className="mt-1 text-ink/70 !text-xs">{item.rationale}</Markdown>
+        <div className="text-xs text-ink/40 mt-1">
           confidence {(item.confidence * 100).toFixed(0)}%
         </div>
-        <Link to="/approvals" className="mt-1 inline-block text-xs text-cyan-300 hover:underline">
+        <Link to="/approvals" className="mt-1 inline-block text-xs font-medium text-accent hover:underline">
           Approve or reject it →
         </Link>
       </div>
     );
   }
-  return <div className="text-sm text-red-400">Error: {item.message}</div>;
+  return <div className="text-sm text-red-600">Error: {item.message}</div>;
 }

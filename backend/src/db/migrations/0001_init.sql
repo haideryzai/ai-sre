@@ -1,19 +1,19 @@
 -- Phase 1 schema. gen_random_uuid() is built into PostgreSQL 13+.
 
-CREATE TABLE organizations (
+CREATE TABLE IF NOT EXISTS organizations (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   name        text NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email          text NOT NULL UNIQUE,
   password_hash  text NOT NULL,
   created_at     timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE memberships (
+CREATE TABLE IF NOT EXISTS memberships (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id      uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -22,7 +22,7 @@ CREATE TABLE memberships (
   UNIQUE (org_id, user_id)
 );
 
-CREATE TABLE refresh_tokens (
+CREATE TABLE IF NOT EXISTS refresh_tokens (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   token_hash  text NOT NULL,
@@ -30,9 +30,9 @@ CREATE TABLE refresh_tokens (
   revoked_at  timestamptz,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_refresh_tokens_user ON refresh_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id);
 
-CREATE TABLE servers (
+CREATE TABLE IF NOT EXISTS servers (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id        uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   name          text NOT NULL,
@@ -43,9 +43,9 @@ CREATE TABLE servers (
   labels        jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_servers_org ON servers(org_id);
+CREATE INDEX IF NOT EXISTS idx_servers_org ON servers(org_id);
 
-CREATE TABLE agent_credentials (
+CREATE TABLE IF NOT EXISTS agent_credentials (
   id                     uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   server_id              uuid NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
   client_id              text NOT NULL UNIQUE,
@@ -55,9 +55,9 @@ CREATE TABLE agent_credentials (
   revoked_at             timestamptz,
   created_at             timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_agent_creds_server ON agent_credentials(server_id);
+CREATE INDEX IF NOT EXISTS idx_agent_creds_server ON agent_credentials(server_id);
 
-CREATE TABLE investigations (
+CREATE TABLE IF NOT EXISTS investigations (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id      uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -68,18 +68,18 @@ CREATE TABLE investigations (
   summary     text,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_investigations_org ON investigations(org_id);
+CREATE INDEX IF NOT EXISTS idx_investigations_org ON investigations(org_id);
 
-CREATE TABLE investigation_steps (
+CREATE TABLE IF NOT EXISTS investigation_steps (
   id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   investigation_id  uuid NOT NULL REFERENCES investigations(id) ON DELETE CASCADE,
   type              text NOT NULL,
   content           jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at        timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_inv_steps_inv ON investigation_steps(investigation_id);
+CREATE INDEX IF NOT EXISTS idx_inv_steps_inv ON investigation_steps(investigation_id);
 
-CREATE TABLE tool_calls (
+CREATE TABLE IF NOT EXISTS tool_calls (
   id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   investigation_id  uuid NOT NULL REFERENCES investigations(id) ON DELETE CASCADE,
   tool              text NOT NULL,
@@ -88,9 +88,9 @@ CREATE TABLE tool_calls (
   ms                integer,
   created_at        timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_tool_calls_inv ON tool_calls(investigation_id);
+CREATE INDEX IF NOT EXISTS idx_tool_calls_inv ON tool_calls(investigation_id);
 
-CREATE TABLE incidents (
+CREATE TABLE IF NOT EXISTS incidents (
   id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id            uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   title             text NOT NULL,
@@ -100,9 +100,9 @@ CREATE TABLE incidents (
   investigation_id  uuid REFERENCES investigations(id) ON DELETE SET NULL,
   created_at        timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_incidents_org ON incidents(org_id);
+CREATE INDEX IF NOT EXISTS idx_incidents_org ON incidents(org_id);
 
-CREATE TABLE remediation_proposals (
+CREATE TABLE IF NOT EXISTS remediation_proposals (
   id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id            uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   investigation_id  uuid NOT NULL REFERENCES investigations(id) ON DELETE CASCADE,
@@ -114,10 +114,10 @@ CREATE TABLE remediation_proposals (
                       CHECK (status IN ('pending','approved','rejected','executed','failed')),
   created_at        timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_proposals_org ON remediation_proposals(org_id);
-CREATE INDEX idx_proposals_status ON remediation_proposals(status);
+CREATE INDEX IF NOT EXISTS idx_proposals_org ON remediation_proposals(org_id);
+CREATE INDEX IF NOT EXISTS idx_proposals_status ON remediation_proposals(status);
 
-CREATE TABLE action_executions (
+CREATE TABLE IF NOT EXISTS action_executions (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   proposal_id   uuid NOT NULL REFERENCES remediation_proposals(id) ON DELETE CASCADE,
   executed_by   uuid REFERENCES users(id) ON DELETE SET NULL,
@@ -128,7 +128,7 @@ CREATE TABLE action_executions (
   finished_at   timestamptz
 );
 
-CREATE TABLE action_policies (
+CREATE TABLE IF NOT EXISTS action_policies (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id      uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   role        text NOT NULL CHECK (role IN ('owner','admin','engineer','viewer')),
@@ -139,7 +139,7 @@ CREATE TABLE action_policies (
 );
 
 -- Append-only. No UPDATE/DELETE in app code.
-CREATE TABLE audit_logs (
+CREATE TABLE IF NOT EXISTS audit_logs (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id      uuid REFERENCES organizations(id) ON DELETE SET NULL,
   actor_type  text NOT NULL,
@@ -149,10 +149,10 @@ CREATE TABLE audit_logs (
   metadata    jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_audit_org ON audit_logs(org_id);
-CREATE INDEX idx_audit_created ON audit_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_org ON audit_logs(org_id);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
 
-CREATE TABLE api_keys (
+CREATE TABLE IF NOT EXISTS api_keys (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id      uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
   name        text NOT NULL,
