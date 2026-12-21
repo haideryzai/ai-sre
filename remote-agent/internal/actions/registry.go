@@ -10,6 +10,14 @@ package actions
 import (
 	"context"
 	"fmt"
+	"time"
+)
+
+const (
+	// defaultRunTimeout caps any single action, whatever its handler does.
+	defaultRunTimeout = 90 * time.Second
+	// defaultMaxOutput caps the streamed output of any single action.
+	defaultMaxOutput = 1 << 20
 )
 
 // Emit streams partial output back to the backend as `chunk` frames.
@@ -22,7 +30,9 @@ type Handler func(ctx context.Context, args map[string]any, emit Emit) (any, err
 // Registry maps action name -> handler. It is built once at startup and never
 // mutated afterwards.
 type Registry struct {
-	handlers map[string]Handler
+	handlers  map[string]Handler
+	timeout   time.Duration
+	maxOutput int
 }
 
 // Options configures which handlers exist on this agent.
@@ -42,6 +52,11 @@ type Options struct {
 	// remediation is refused by this agent rather than executed. Belt and
 	// braces for a box an operator never wants touched automatically.
 	ReadOnly bool
+	// RunTimeout bounds every action (default 90s). MaxOutputBytes bounds the
+	// streamed output of every action (default 1 MiB); excess is dropped and
+	// a single truncation notice is emitted.
+	RunTimeout     time.Duration
+	MaxOutputBytes int
 }
 
 // NewRegistry builds a read-only allowlist. logPaths bounds which files
@@ -80,7 +95,14 @@ func New(opts Options) *Registry {
 		}
 	}
 
-	return &Registry{handlers: handlers}
+	r := &Registry{handlers: handlers, timeout: opts.RunTimeout, maxOutput: opts.MaxOutputBytes}
+	if r.timeout <= 0 {
+		r.timeout = defaultRunTimeout
+	}
+	if r.maxOutput <= 0 {
+		r.maxOutput = defaultMaxOutput
+	}
+	return r
 }
 
 // Names lists the allowlisted actions, for logging and the /healthz payload.
@@ -102,7 +124,23 @@ func (r *Registry) Run(ctx context.Context, action string, args map[string]any, 
 	if args == nil {
 		args = map[string]any{}
 	}
-	return h(ctx, args, emit)
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+
+	sent, truncated := 0, false
+	capped := func(chunk string) {
+		if emit == nil || truncated {
+			return
+		}
+		if sent+len(chunk) > r.maxOutput {
+			truncated = true
+			emit(chunk[:r.maxOutput-sent] + "\n[output truncated]\n")
+			return
+		}
+		sent += len(chunk)
+		emit(chunk)
+	}
+	return h(ctx, args, capped)
 }
 
 // argString reads a string arg with a fallback.

@@ -14,6 +14,7 @@ from ..tools.loki import DEFAULT_ERROR_FILTER, query_logs, summarize
 from ..tools.prometheus import query_metrics
 from ..tools.timeline import query_events
 from .state import GraphState
+from .untrusted import untrusted_block, with_notice
 
 # Standard saturation signals the monitoring agent checks.
 MONITORING_QUERIES = {
@@ -224,13 +225,13 @@ async def root_cause(state: GraphState) -> dict[str, Any]:
     provider = get_provider()
     prompt = (
         f"Question: {state['question']}\n\n"
-        f"Evidence (JSON): {state.get('evidence', [])}\n\n"
-        f"Recent changes (JSON): {timeline.get('events', [])}\n\n"
+        f"Evidence:\n{untrusted_block('evidence', state.get('evidence', []))}\n\n"
+        f"Recent changes:\n{untrusted_block('timeline', timeline.get('events', []))}\n\n"
         "Give the diagnosis."
     )
 
     parts: list[str] = []
-    async for delta in provider.stream(ROOT_CAUSE_SYSTEM, prompt):
+    async for delta in provider.stream(with_notice(ROOT_CAUSE_SYSTEM), prompt):
         parts.append(delta)
         writer(sse("token", {"text": delta}))
 
@@ -345,10 +346,10 @@ async def remediation(state: GraphState) -> dict[str, Any]:
     prompt = (
         f"Diagnosis: {state.get('summary', '')}\n\n"
         f"Server id: {server_id}\n"
-        f"Evidence (JSON): {state.get('evidence', [])}\n\n"
+        f"Evidence:\n{untrusted_block('evidence', state.get('evidence', []))}\n\n"
         "Emit the proposal JSON."
     )
-    raw = await provider.complete(REMEDIATION_SYSTEM, prompt)
+    raw = await provider.complete(with_notice(REMEDIATION_SYSTEM), prompt)
     proposal = _parse_proposal(raw, server_id)
 
     if proposal is None:

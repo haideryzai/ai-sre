@@ -18,6 +18,7 @@ export const internalRouter = Router();
 // reaches it — including the user-facing routes mounted after it.
 
 const dispatchSchema = z.object({
+  org_id: z.string().uuid(),
   server_id: z.string().min(1),
   tool: z.enum(ACTION_NAMES as [ActionName, ...ActionName[]]),
   args: z.record(z.unknown()).default({}),
@@ -33,7 +34,9 @@ internalRouter.post(
   '/internal/tools/dispatch',
   requireInternal,
   asyncHandler(async (req, res) => {
-    const { server_id, tool, args, investigation_id } = dispatchSchema.parse(req.body);
+    const { org_id, server_id, tool, args, investigation_id } = dispatchSchema.parse(req.body);
+    // The engine acts for one org; it may only reach that org's servers.
+    await servers.getServer(org_id, server_id);
     if (!isReadAction(tool)) {
       throw forbidden(`'${tool}' is mutating; route it through a remediation proposal`);
     }
@@ -42,6 +45,7 @@ internalRouter.post(
     const target = await servers.physicalServerId(server_id);
     const result = await agentGateway.dispatch(target, tool, args);
     await writeAudit({
+      org_id,
       actor_type: 'agent',
       action: 'tool.dispatched',
       target: { server_id, tool },

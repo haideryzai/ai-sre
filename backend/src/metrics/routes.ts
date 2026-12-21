@@ -6,6 +6,7 @@ import { requirePermission } from '../middleware/authz.js';
 import { env } from '../config/env.js';
 import { badRequest } from '../lib/errors.js';
 import { getServer } from '../servers/service.js';
+import { scopePromQL, scopeLogQL } from './scope.js';
 
 export const metricsRouter = Router();
 
@@ -34,7 +35,7 @@ metricsRouter.get(
     // under the id of the row that owns the agent.
     const seriesId = server.agent_ref ?? server.id;
     const { query, start, end, step } = querySchema.parse(req.query);
-    const params = new URLSearchParams({ query: scopeQuery(query, seriesId) });
+    const params = new URLSearchParams({ query: scopePromQL(query, seriesId) });
     const endpoint = start && end ? 'query_range' : 'query';
     if (start && end) {
       params.set('start', start);
@@ -57,7 +58,7 @@ metricsRouter.get(
     const server = await getServer(req.auth!.orgId, req.params.id);
     const seriesId = server.agent_ref ?? server.id;
     const { query, start, end } = querySchema.parse(req.query);
-    const params = new URLSearchParams({ query: scopeLogQuery(query, seriesId), limit: '200' });
+    const params = new URLSearchParams({ query: scopeLogQL(query, seriesId), limit: '200' });
     if (start) params.set('start', start);
     if (end) params.set('end', end);
     const resp = await fetch(`${env.LOKI_URL}/loki/api/v1/query_range?${params}`);
@@ -65,15 +66,3 @@ metricsRouter.get(
     res.json(await resp.json());
   }),
 );
-
-// Inject a server_id label so a tenant cannot read another server's series.
-// Naive injection for MVP; harden with a PromQL/LogQL parser before prod.
-function scopeQuery(promql: string, serverId: string): string {
-  return promql.includes('server_id')
-    ? promql
-    : promql.replace(/\{/g, `{server_id="${serverId}",`).replace(/server_id="[^"]+",\}/g, `server_id="${serverId}"}`);
-}
-
-function scopeLogQuery(logql: string, serverId: string): string {
-  return logql.includes('server_id') ? logql : logql.replace(/\}/, `,server_id="${serverId}"}`);
-}

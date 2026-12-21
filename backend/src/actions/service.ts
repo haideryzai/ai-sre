@@ -129,6 +129,14 @@ async function executeProposal(proposal: PendingProposal, approver: Approver) {
   const target = proposal.target as { server_id?: string };
   const serverId = target.server_id;
   if (!serverId) throw badRequest('Proposal target missing server_id');
+  // Re-check at execution time: never rely only on validation at creation.
+  const owned = await db
+    .selectFrom('servers')
+    .select('id')
+    .where('org_id', '=', orgId)
+    .where('id', '=', serverId)
+    .executeTakeFirst();
+  if (!owned) throw forbidden('Proposal target is not in this organization');
 
   await db.updateTable('remediation_proposals').set({ status: 'approved' }).where('id', '=', id).execute();
   await writeAudit({

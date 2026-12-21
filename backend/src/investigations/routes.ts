@@ -81,7 +81,7 @@ investigationsRouter.get(
           const proposalId = await svc.persistProposal(orgId, inv.id, evt.data as RemediationProposal);
           // Nothing executes here unless the org opted into a pre-approval
           // policy for this action; otherwise it waits in the approval panel.
-          await maybeAutoExecute(orgId, proposalId);
+          if (proposalId) await maybeAutoExecute(orgId, proposalId);
         } else if (evt.event === 'incident') {
           const draft = evt.data as IncidentDraft;
           const scope = (inv.scope as { server_id?: string }) ?? {};

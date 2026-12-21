@@ -5,7 +5,7 @@ import type { ActionName, CommandFrame, ResultFrame } from '@aiops/shared';
 import { verifyAgent } from '../auth/jwt.js';
 import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
-import { markSeen } from '../servers/service.js';
+import { markSeen, isCredentialActive } from '../servers/service.js';
 import { HttpError } from '../lib/errors.js';
 import { RedisCommandBus } from './redisBus.js';
 
@@ -41,14 +41,15 @@ class AgentGateway {
         socket.destroy();
         return;
       }
-      let serverId: string;
+      let claims: ReturnType<typeof verifyAgent>;
       try {
-        serverId = verifyAgent(token).sub;
+        claims = verifyAgent(token);
       } catch {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
         return;
       }
+      const serverId = claims.sub;
       // Enterprise enrollment: the JWT proves which server this is; the client
       // certificate proves the machine is one the operator's CA vouched for.
       if (env.AGENT_MTLS_REQUIRED && !hasVerifiedClientCert(socket)) {
@@ -57,9 +58,25 @@ class AgentGateway {
         socket.destroy();
         return;
       }
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        this.register(serverId, ws);
-      });
+      // A signed JWT outlives revocation; the credential it was minted for must
+      // still be live.
+      isCredentialActive(claims.client_id, serverId)
+        .then((active) => {
+          if (!active) {
+            logger.warn({ serverId }, 'agent upgrade refused: credential revoked');
+            socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+          wss.handleUpgrade(req, socket, head, (ws) => {
+            this.register(serverId, ws);
+          });
+        })
+        .catch((err) => {
+          logger.error({ err }, 'credential check failed; refusing agent upgrade');
+          socket.write('HTTP/1.1 503 Service Unavailable\r\n\r\n');
+          socket.destroy();
+        });
     });
 
     logger.info('agent WebSocket gateway attached at /agents/connect');
@@ -81,6 +98,11 @@ class AgentGateway {
           logger.error({ err }, 'redis command routing unavailable; staying single-instance');
         });
     }
+  }
+
+  /** Cut a live agent off (credential revoked or rotated). */
+  disconnect(serverId: string, reason: string): void {
+    this.sockets.get(serverId)?.close(4003, reason);
   }
 
   private register(serverId: string, ws: WebSocket): void {

@@ -1,7 +1,7 @@
 import { db } from '../config/db.js';
 import { notFound } from '../lib/errors.js';
 import { writeAudit } from '../audit/service.js';
-import type { InvestigationStatus } from '@aiops/shared';
+import { isMutatingAction, type InvestigationStatus } from '@aiops/shared';
 
 export async function createInvestigation(
   orgId: string,
@@ -67,11 +67,46 @@ export async function persistStep(
     .execute();
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The engine's output is model-generated, so a proposal is untrusted input: the
+ * action must be an allowlisted mutation and the target server must belong to
+ * the investigation's org. Returns a reason string when it does not.
+ */
+export async function proposalProblem(
+  orgId: string,
+  proposal: { action: string; target?: Record<string, unknown> },
+): Promise<string | null> {
+  if (!isMutatingAction(proposal.action)) return `'${proposal.action}' is not an allowlisted mutating action`;
+  const serverId = proposal.target?.server_id;
+  if (typeof serverId !== 'string' || !UUID_RE.test(serverId)) return 'target.server_id missing or malformed';
+  const server = await db
+    .selectFrom('servers')
+    .select('id')
+    .where('org_id', '=', orgId)
+    .where('id', '=', serverId)
+    .executeTakeFirst();
+  return server ? null : 'target server is not in this organization';
+}
+
+/** Stores a proposal, or returns null (and audits) if it fails validation. */
 export async function persistProposal(
   orgId: string,
   investigationId: string,
   proposal: { action: string; target: Record<string, unknown>; confidence?: number; rationale?: string },
-): Promise<string> {
+): Promise<string | null> {
+  const problem = await proposalProblem(orgId, proposal);
+  if (problem) {
+    await writeAudit({
+      org_id: orgId,
+      actor_type: 'agent',
+      action: 'proposal.invalid',
+      target: { investigation_id: investigationId },
+      metadata: { action: proposal.action, reason: problem },
+    });
+    return null;
+  }
   const row = await db
     .insertInto('remediation_proposals')
     .values({

@@ -267,6 +267,82 @@ export async function enroll(enrollmentToken: string) {
   return { client_id: clientId, client_secret: clientSecret, server_id: cred.server_id, org_id: cred.org_id };
 }
 
+/**
+ * Whether the credential an agent JWT was minted for is still live. A signed JWT
+ * outlives revocation by up to its TTL, so every connect re-checks this.
+ */
+export async function isCredentialActive(clientId: string, serverId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom('agent_credentials')
+    .select('revoked_at')
+    .where('client_id', '=', clientId)
+    .where('server_id', '=', serverId)
+    .executeTakeFirst();
+  return !!row && !row.revoked_at;
+}
+
+async function ownPhysicalServer(orgId: string, serverId: string) {
+  const server = await getServer(orgId, serverId);
+  // A mirror row borrows another org's agent; it must not control its credentials.
+  if (server.agent_ref) throw badRequest('This server mirrors another install; manage credentials there');
+  return server;
+}
+
+/** Revoke every credential of a server. Returns how many were revoked. */
+export async function revokeCredentials(orgId: string, actorId: string, serverId: string) {
+  const server = await ownPhysicalServer(orgId, serverId);
+  const res = await db
+    .updateTable('agent_credentials')
+    .set({ revoked_at: new Date() })
+    .where('server_id', '=', server.id)
+    .where('revoked_at', 'is', null)
+    .executeTakeFirst();
+  await writeAudit({
+    org_id: orgId,
+    actor_type: 'user',
+    actor_id: actorId,
+    action: 'server.credentials_revoked',
+    target: { server_id: server.id },
+    metadata: { revoked: Number(res.numUpdatedRows) },
+  });
+  await db.updateTable('servers').set({ status: 'offline' }).where('id', '=', server.id).execute();
+  return { revoked: Number(res.numUpdatedRows) };
+}
+
+/**
+ * Revoke all current credentials and mint a fresh one-time enrollment token.
+ * The old agent is cut off; the operator re-enrolls with the new token.
+ */
+export async function rotateCredentials(orgId: string, actorId: string, serverId: string) {
+  const server = await ownPhysicalServer(orgId, serverId);
+  const enrollmentToken = `enroll_${crypto.randomBytes(24).toString('base64url')}`;
+  await db.transaction().execute(async (tx) => {
+    await tx
+      .updateTable('agent_credentials')
+      .set({ revoked_at: new Date() })
+      .where('server_id', '=', server.id)
+      .where('revoked_at', 'is', null)
+      .execute();
+    await tx
+      .insertInto('agent_credentials')
+      .values({
+        server_id: server.id,
+        client_id: `pending_${crypto.randomBytes(8).toString('hex')}`,
+        secret_hash: '',
+        enrollment_token_hash: hashToken(enrollmentToken),
+      })
+      .execute();
+  });
+  await writeAudit({
+    org_id: orgId,
+    actor_type: 'user',
+    actor_id: actorId,
+    action: 'server.credentials_rotated',
+    target: { server_id: server.id },
+  });
+  return { server_id: server.id, enrollment_token: enrollmentToken };
+}
+
 /** Verify durable client credentials (for token issuance / WS auth fallback). */
 export async function verifyClient(clientId: string, clientSecret: string) {
   const cred = await db

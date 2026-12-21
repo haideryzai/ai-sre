@@ -12,7 +12,7 @@ class MutatingActionError(Exception):
     Mutating actions are only representable as proposals (README §3.3)."""
 
 
-async def dispatch_tool(server_id: str, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+async def dispatch_tool(org_id: str, server_id: str, tool: str, args: dict[str, Any]) -> dict[str, Any]:
     """Active read-only tool dispatch via the Backend. The Backend independently
     rejects mutating actions; we also guard here so the engine has no code path
     that executes a mutation without approval."""
@@ -22,7 +22,7 @@ async def dispatch_tool(server_id: str, tool: str, args: dict[str, Any]) -> dict
         resp = await client.post(
             f"{settings.backend_url}/internal/tools/dispatch",
             headers={"X-Internal-Secret": settings.internal_api_secret},
-            json={"server_id": server_id, "tool": tool, "args": args},
+            json={"org_id": org_id, "server_id": server_id, "tool": tool, "args": args},
         )
         resp.raise_for_status()
         return resp.json()
