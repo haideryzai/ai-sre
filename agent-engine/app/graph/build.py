@@ -3,7 +3,7 @@ from __future__ import annotations
 from langgraph.graph import StateGraph, START, END
 
 from .state import GraphState
-from .nodes import planner, monitoring, logs, database, root_cause, remediation
+from .nodes import planner, monitoring, logs, database, hypotheses, root_cause, remediation
 
 
 def _after_monitoring(state: GraphState) -> str:
@@ -12,17 +12,17 @@ def _after_monitoring(state: GraphState) -> str:
         return "logs"
     if "database" in route:
         return "database"
-    return "root_cause"
+    return "hypotheses"
 
 
 def _after_logs(state: GraphState) -> str:
-    return "database" if "database" in (state.get("route") or []) else "root_cause"
+    return "database" if "database" in (state.get("route") or []) else "hypotheses"
 
 
 def build_graph():
     """The investigation graph (README §3.2).
 
-        planner -> monitoring -> [logs] -> [database] -> root_cause -> remediation
+        planner -> monitoring -> [logs] -> [database] -> hypotheses -> root_cause -> remediation
 
     The planner picks the route; the bracketed nodes only run when the question
     calls for them, which keeps a plain "why is CPU high" question from paying
@@ -38,6 +38,7 @@ def build_graph():
     g.add_node("monitoring", monitoring)
     g.add_node("logs", logs)
     g.add_node("database", database)
+    g.add_node("hypotheses", hypotheses)
     g.add_node("root_cause", root_cause)
     g.add_node("remediation", remediation)
 
@@ -46,14 +47,15 @@ def build_graph():
     g.add_conditional_edges(
         "monitoring",
         _after_monitoring,
-        {"logs": "logs", "database": "database", "root_cause": "root_cause"},
+        {"logs": "logs", "database": "database", "hypotheses": "hypotheses"},
     )
     g.add_conditional_edges(
         "logs",
         _after_logs,
-        {"database": "database", "root_cause": "root_cause"},
+        {"database": "database", "hypotheses": "hypotheses"},
     )
-    g.add_edge("database", "root_cause")
+    g.add_edge("database", "hypotheses")
+    g.add_edge("hypotheses", "root_cause")
     g.add_edge("root_cause", "remediation")
     g.add_edge("remediation", END)
     return g.compile()

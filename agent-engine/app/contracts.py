@@ -45,7 +45,7 @@ class IncidentDraft(BaseModel):
     root_cause: str | None = None
 
 
-AgentNode = Literal["planner", "monitoring", "logs", "database", "root_cause", "remediation"]
+AgentNode = Literal["planner", "monitoring", "logs", "database", "hypotheses", "root_cause", "remediation"]
 
 
 def sse(event: str, data: Any) -> dict[str, Any]:

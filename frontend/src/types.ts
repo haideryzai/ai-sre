@@ -15,6 +15,7 @@ export type AgentNode =
   | 'monitoring'
   | 'logs'
   | 'database'
+  | 'hypotheses'
   | 'root_cause'
   | 'remediation';
 
@@ -34,11 +35,53 @@ export interface IncidentDraft {
   root_cause?: string;
 }
 
+
+export type EvidenceSignal = 'elevated' | 'normal' | 'info' | 'unavailable';
+
+/** One observation the investigation actually made. Observations are written by
+ * code from tool output; the model can cite an item but not author one. */
+export interface Evidence {
+  id: string; // E1, E2, …
+  source: 'prometheus' | 'loki' | 'timeline' | 'database' | string;
+  server_id: string;
+  service?: string | null;
+  time_range: { at?: string; window?: string; until?: string };
+  query?: string | null;
+  observation: string;
+  signal: EvidenceSignal;
+  status: 'observed' | 'unavailable';
+  limitations?: string[];
+  metric?: string;
+  stream?: string;
+}
+
+export type ConfidenceLabel = 'high' | 'medium' | 'low' | 'unsupported';
+
+export interface Hypothesis {
+  id: string; // H1, H2, …
+  statement: string;
+  kind: 'problem' | 'healthy';
+  supporting: string[]; // evidence ids
+  contradicting: string[];
+  /** Heuristic estimate derived from the cited evidence; not a calibrated probability. */
+  confidence: { label: ConfidenceLabel; estimate: number; basis: string };
+  to_confirm: string;
+  notes: string[];
+}
+
+export interface HypothesesPayload {
+  hypotheses: Hypothesis[];
+  limitations: string[];
+  note: string;
+}
+
 export type StreamEvent =
   | { event: 'step'; data: { node: AgentNode; status: 'running' | 'done' } }
   | { event: 'tool_call'; data: { tool: string; args: Record<string, unknown> } }
   | { event: 'tool_result'; data: { tool: string; ms: number; ok: boolean } }
   | { event: 'token'; data: { text: string } }
+  | { event: 'evidence'; data: Evidence }
+  | { event: 'hypotheses'; data: HypothesesPayload }
   | { event: 'proposal'; data: RemediationProposal }
   | { event: 'incident'; data: IncidentDraft }
   | { event: 'done'; data: { summary: string } }

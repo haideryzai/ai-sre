@@ -17,5 +17,8 @@ class GraphState(TypedDict, total=False):
     # evidence accumulates across agent nodes
     evidence: Annotated[list[dict[str, Any]], operator.add]
     summary: str
+    # Scored hypotheses and what could not be measured, from the hypotheses node.
+    hypotheses: list[dict[str, Any]]
+    limitations: list[str]
     # Filled by root_cause when the finding is worth recording as an incident.
     incident: dict[str, Any]

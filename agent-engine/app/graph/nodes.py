@@ -15,6 +15,14 @@ from ..tools.prometheus import query_metrics
 from ..tools.timeline import query_events
 from .state import GraphState
 from .untrusted import untrusted_block, with_notice
+from ..evidence import (
+    SATURATION_PCT, WARNING_PCT, compact, evidence_item, next_id, now_iso,
+    observe_events, observe_logs, observe_metric,
+)
+from ..hypotheses import (
+    CONFIDENCE_NOTE, HYPOTHESES_SYSTEM, collect_limitations, evidence_for_prompt,
+    parse_hypotheses, score_hypotheses,
+)
 
 # Standard saturation signals the monitoring agent checks.
 MONITORING_QUERIES = {
@@ -74,11 +82,13 @@ async def monitoring(state: GraphState) -> dict[str, Any]:
     """Query Prometheus for saturation offenders (CPU/memory/disk).
 
     Runs per server in scope so a multi-server question produces evidence the
-    root-cause node can compare side by side."""
+    root-cause node can compare side by side. Each result becomes an evidence
+    item whose observation is written by code from the data."""
     writer = get_stream_writer()
     writer(sse("step", {"node": "monitoring", "status": "running"}))
     servers = state.get("servers") or [_server_id(state)]
     evidence: list[dict[str, Any]] = []
+    prior = state.get("evidence", [])
 
     for server_id in servers:
         for metric, promql in MONITORING_QUERIES.items():
@@ -87,9 +97,14 @@ async def monitoring(state: GraphState) -> dict[str, Any]:
             result = await query_metrics(server_id, promql)
             ms = int((time.monotonic() - t0) * 1000)
             writer(sse("tool_result", {"tool": "query_metrics", "ms": ms, "ok": result["ok"]}))
-            evidence.append(
-                {"source": "prometheus", "server_id": server_id, "metric": metric, "data": result}
+            observation, signal, limitations = observe_metric(metric, result)
+            item = evidence_item(
+                next_id(prior, len(evidence)), "prometheus", server_id, observation, signal,
+                query=result.get("query", promql), limitations=limitations,
+                metric=metric, data=result,
             )
+            evidence.append(item)
+            writer(sse("evidence", compact(item)))
 
     writer(sse("step", {"node": "monitoring", "status": "done"}))
     return {"evidence": evidence}
@@ -102,6 +117,7 @@ async def logs(state: GraphState) -> dict[str, Any]:
     writer(sse("step", {"node": "logs", "status": "running"}))
     servers = state.get("servers") or [_server_id(state)]
     evidence: list[dict[str, Any]] = []
+    prior = state.get("evidence", [])
 
     for server_id in servers:
         for name, selector in LOG_STREAMS:
@@ -111,27 +127,19 @@ async def logs(state: GraphState) -> dict[str, Any]:
             result = await query_logs(server_id, logql)
             ms = int((time.monotonic() - t0) * 1000)
             writer(sse("tool_result", {"tool": "query_logs", "ms": ms, "ok": result["ok"]}))
-            if not result["ok"]:
-                evidence.append({"source": "loki", "server_id": server_id, "stream": name, "error": result.get("error")})
-                continue
-            patterns = summarize(result["lines"])
-            evidence.append(
-                {
-                    "source": "loki",
-                    "server_id": server_id,
-                    "stream": name,
-                    "matched": result["count"],
-                    "patterns": patterns,
-                }
+            patterns = summarize(result["lines"]) if result["ok"] else []
+            observation, signal, limitations = observe_logs(result, patterns)
+            item = evidence_item(
+                next_id(prior, len(evidence)), "loki", server_id, observation, signal,
+                query=result.get("query", logql), time_range={"window": "1h", "until": now_iso()},
+                limitations=limitations, stream=name, matched=result.get("count", 0),
+                patterns=patterns, error=result.get("error"),
             )
+            evidence.append(item)
+            writer(sse("evidence", compact(item)))
             if patterns:
                 top = patterns[0]
-                writer(
-                    sse(
-                        "token",
-                        {"text": f"Logs: {top['count']}x \"{top['sample'][:120]}\"\n"},
-                    )
-                )
+                writer(sse("token", {"text": f"Logs: {top['count']}x \"{top['sample'][:120]}\"\n"}))
                 # The first stream that yields something is enough; the
                 # catch-all selector would only repeat it.
                 break
@@ -165,7 +173,13 @@ async def database(state: GraphState) -> dict[str, Any]:
             )
         )
         writer(sse("step", {"node": "database", "status": "done"}))
-        return {"evidence": [{"source": "database", "skipped": "no connection registered"}]}
+        item = evidence_item(
+            next_id(state.get("evidence", [])), "database", _server_id(state),
+            "No customer database is registered, so no business data was queried.", "info",
+            limitations=["No application database was queried"], skipped="no connection registered",
+        )
+        writer(sse("evidence", compact(item)))
+        return {"evidence": [item]}
 
     connection = connections[0]
     provider = get_provider()
@@ -183,51 +197,117 @@ async def database(state: GraphState) -> dict[str, Any]:
         result = await query_database(org_id, connection["id"], sql, state.get("investigation_id"))
         ms = int((time.monotonic() - t0) * 1000)
         writer(sse("tool_result", {"tool": "query_database", "ms": ms, "ok": result.get("ok", False)}))
-        evidence.append({"source": "database", "connection": connection["name"], "sql": sql, "data": result})
+        rows = result.get("rows") if isinstance(result, dict) else None
+        obs = (f"The query returned {len(rows)} row(s)." if isinstance(rows, list)
+               else "The query completed." if result.get("ok") else f"The query failed: {result.get('error', 'unknown error')}")
+        item = evidence_item(
+            next_id(state.get("evidence", []), len(evidence)), "database", _server_id(state), obs,
+            "info" if result.get("ok") else "unavailable", query=sql, service=connection["name"],
+            connection=connection["name"], sql=sql, data=result,
+        )
+        evidence.append(item)
+        writer(sse("evidence", compact(item)))
     except ReadOnlyQueryError as e:
         # The model proposed something that is not a read. Record it and move
         # on — the investigation is still useful without this branch.
         writer(sse("tool_result", {"tool": "query_database", "ms": 0, "ok": False}))
-        evidence.append({"source": "database", "rejected_sql": sql, "reason": str(e)})
+        item = evidence_item(
+            next_id(state.get("evidence", []), len(evidence)), "database", _server_id(state),
+            f"The proposed SQL was refused by the read-only guard: {e}", "unavailable",
+            query=sql, service=connection["name"], limitations=["The business-data query was refused"],
+            rejected_sql=sql, reason=str(e),
+        )
+        evidence.append(item)
+        writer(sse("evidence", compact(item)))
 
     writer(sse("step", {"node": "database", "status": "done"}))
     return {"evidence": evidence}
 
 
+async def hypotheses(state: GraphState) -> dict[str, Any]:
+    """Propose competing explanations, then judge them with code.
+
+    The model proposes hypotheses and cites evidence ids; app.hypotheses
+    validates every citation against the evidence actually gathered and derives
+    the confidence label. The change timeline is read here so deploys and config
+    changes can be cited like any other evidence."""
+    writer = get_stream_writer()
+    writer(sse("step", {"node": "hypotheses", "status": "running"}))
+    server_id = _server_id(state)
+
+    writer(sse("tool_call", {"tool": "query_events", "args": {"server_id": server_id}}))
+    t0 = time.monotonic()
+    timeline = await query_events(state["org_id"], server_id)
+    writer(sse("tool_result", {"tool": "query_events", "ms": int((time.monotonic() - t0) * 1000), "ok": timeline["ok"]}))
+    observation, signal, lims = observe_events(timeline.get("events", []), timeline["ok"])
+    prior = state.get("evidence", [])
+    timeline_item = evidence_item(
+        next_id(prior), "timeline", server_id, observation, signal,
+        query=f"GET /internal/events?server_id={server_id}", limitations=lims,
+        events=timeline.get("events", []),
+    )
+    writer(sse("evidence", compact(timeline_item)))
+    evidence = prior + [timeline_item]
+
+    limitations = collect_limitations(evidence, state.get("route") or [])
+    prompt = (
+        f"Question: {state['question']}\n\n"
+        f"Evidence items:\n{untrusted_block('evidence', evidence_for_prompt(evidence))}\n\n"
+        f"Known measurement limits: {limitations}\n\n"
+        "Reply with the hypotheses JSON."
+    )
+    try:
+        raw = await get_provider().complete(with_notice(HYPOTHESES_SYSTEM), prompt)
+    except Exception as e:  # a provider outage must not sink the investigation
+        raw = ""
+        limitations.append(f"Hypothesis generation failed ({type(e).__name__})")
+    proposed = parse_hypotheses(raw)
+    scored = score_hypotheses(proposed, evidence)
+    if not scored:
+        limitations.append("No valid hypotheses were produced from the evidence")
+
+    writer(sse("hypotheses", {"hypotheses": scored, "limitations": limitations, "note": CONFIDENCE_NOTE}))
+    writer(sse("step", {"node": "hypotheses", "status": "done"}))
+    return {"evidence": [timeline_item], "hypotheses": scored, "limitations": limitations}
+
+
 ROOT_CAUSE_SYSTEM = (
-    "You are an SRE root-cause analyst. Given telemetry evidence, log patterns and a "
-    "timeline of recent deploys and config changes, give a concise, evidence-backed "
-    "diagnosis. State the most likely root cause and the signals that support it. "
-    "If a change in the timeline lines up with when the signals turned bad, say so "
-    "explicitly. Do not propose executing any commands."
+    "You are an SRE root-cause analyst. Answer the question using ONLY the evidence items and "
+    "hypotheses provided.\n"
+    "1. Cite the evidence id for every factual claim, like [E2]. A claim with no id must not be made.\n"
+    "2. Lead with the best-supported hypothesis and its confidence label, and call that label a "
+    "heuristic estimate. If every hypothesis is 'unsupported', or the evidence shows nothing "
+    "abnormal, say plainly that no cause could be established from the measurements. Do not guess one.\n"
+    "3. Never state a cause, growth rate, trend, rotation or configuration problem, or affected "
+    "service that is not in the evidence. Instead say what to measure next, using each hypothesis's "
+    "to_confirm.\n"
+    "4. If a recorded change lines up with when signals turned bad, say so; if the timeline is empty, "
+    "say that nothing is recorded rather than that nothing changed.\n"
+    "5. Keep the hedging of the evidence: if an observation or limitation says 'typically' or 'may', "
+    "do not restate it as fact.\n"
+    "6. End with a short 'Not measured' list drawn from the limitations provided.\n"
+    "Be concise. Do not propose executing any commands."
 )
 
 
 async def root_cause(state: GraphState) -> dict[str, Any]:
-    """Correlate gathered evidence against the change timeline, streaming tokens,
-    and record an incident when the finding warrants one."""
+    """Write the diagnosis from the gathered evidence and scored hypotheses,
+    streaming tokens, and record an incident when the finding warrants one."""
     writer = get_stream_writer()
     writer(sse("step", {"node": "root_cause", "status": "running"}))
 
-    # "What changed" is the other half of the correlation.
-    writer(sse("tool_call", {"tool": "query_events", "args": {"server_id": _server_id(state)}}))
-    t0 = time.monotonic()
-    timeline = await query_events(state["org_id"], _server_id(state))
-    writer(
-        sse(
-            "tool_result",
-            {"tool": "query_events", "ms": int((time.monotonic() - t0) * 1000), "ok": timeline["ok"]},
-        )
+    evidence = state.get("evidence", [])
+    prompt = (
+        f"Question: {state['question']}\n\n"
+        f"Evidence items (observations were written by code from real tool output):\n"
+        f"{untrusted_block('evidence', evidence_for_prompt(evidence))}\n\n"
+        f"Hypotheses (confidence derived from evidence):\n"
+        f"{untrusted_block('hypotheses', state.get('hypotheses', []))}\n\n"
+        f"Limitations (not measured): {state.get('limitations', [])}\n\n"
+        "Write the diagnosis."
     )
 
     provider = get_provider()
-    prompt = (
-        f"Question: {state['question']}\n\n"
-        f"Evidence:\n{untrusted_block('evidence', state.get('evidence', []))}\n\n"
-        f"Recent changes:\n{untrusted_block('timeline', timeline.get('events', []))}\n\n"
-        "Give the diagnosis."
-    )
-
     parts: list[str] = []
     async for delta in provider.stream(with_notice(ROOT_CAUSE_SYSTEM), prompt):
         parts.append(delta)
@@ -239,16 +319,7 @@ async def root_cause(state: GraphState) -> dict[str, Any]:
         writer(sse("incident", incident))
 
     writer(sse("step", {"node": "root_cause", "status": "done"}))
-    return {
-        "summary": summary,
-        "incident": incident or {},
-        "evidence": [{"source": "timeline", "data": timeline.get("events", [])}],
-    }
-
-
-# Utilisation at or above this is treated as a real problem rather than noise.
-SATURATION_PCT = 85.0
-WARNING_PCT = 70.0
+    return {"summary": summary, "incident": incident or {}}
 
 
 def _metric_values(state: GraphState, metric: str) -> list[tuple[str, float]]:
@@ -344,7 +415,8 @@ async def remediation(state: GraphState) -> dict[str, Any]:
     prompt = (
         f"Diagnosis: {state.get('summary', '')}\n\n"
         f"Server id: {server_id}\n"
-        f"Evidence:\n{untrusted_block('evidence', state.get('evidence', []))}\n\n"
+        f"Evidence:\n{untrusted_block('evidence', evidence_for_prompt(state.get('evidence', [])))}\n\n"
+        f"Hypotheses:\n{untrusted_block('hypotheses', state.get('hypotheses', []))}\n\n"
         "Emit the proposal JSON."
     )
     raw = await provider.complete(with_notice(REMEDIATION_SYSTEM), prompt)

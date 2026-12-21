@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, streamSse } from '../lib/api';
-import type { Investigation, Server, StreamEvent } from '../types';
+import type { Evidence, HypothesesPayload, Investigation, Server, StreamEvent } from '../types';
 import Markdown from '../components/Markdown';
 
 type TimelineItem =
   | { kind: 'step'; node: string; status: 'running' | 'done' }
   | { kind: 'tool'; tool: string; args?: Record<string, unknown>; ms?: number; ok?: boolean }
+  | { kind: 'evidence'; item: Evidence }
+  | { kind: 'hypotheses'; payload: HypothesesPayload }
   | { kind: 'proposal'; action: string; confidence: number; rationale: string }
   | { kind: 'incident'; title: string; severity: string }
   | { kind: 'error'; message: string };
@@ -108,6 +110,12 @@ export default function InvestigationPage() {
         break;
       case 'token':
         setAnswer((a) => a + evt.data.text);
+        break;
+      case 'evidence':
+        setTimeline((t) => [...t, { kind: 'evidence', item: evt.data }]);
+        break;
+      case 'hypotheses':
+        setTimeline((t) => [...t, { kind: 'hypotheses', payload: evt.data }]);
         break;
       case 'proposal':
         setTimeline((t) => [
@@ -310,6 +318,8 @@ function TimelineRow({ item }: { item: TimelineItem }) {
       </div>
     );
   }
+  if (item.kind === 'evidence') return <EvidenceRow e={item.item} />;
+  if (item.kind === 'hypotheses') return <HypothesesPanel payload={item.payload} />;
   if (item.kind === 'incident') {
     return (
       <div className="rounded-xl bg-red-500/8 p-3 text-sm">
@@ -336,4 +346,90 @@ function TimelineRow({ item }: { item: TimelineItem }) {
     );
   }
   return <div className="text-sm text-red-600">Error: {item.message}</div>;
+}
+
+const SIGNAL_STYLE: Record<string, string> = {
+  elevated: 'bg-amber-500',
+  normal: 'bg-emerald-500',
+  info: 'bg-sky-500',
+  unavailable: 'bg-ink/30',
+};
+
+function whenLabel(t: Evidence['time_range']): string {
+  if (t.window) return `last ${t.window}`;
+  return t.at ? new Date(t.at).toLocaleTimeString() : '';
+}
+
+function EvidenceRow({ e }: { e: Evidence }) {
+  return (
+    <div className="ml-4 rounded-xl bg-canvas/60 px-3 py-2 ring-1 ring-ink/5 text-sm">
+      <div className="flex items-center gap-2 text-xs">
+        <span className="mono font-semibold text-accent">{e.id}</span>
+        <span className={`h-2 w-2 rounded-full ${SIGNAL_STYLE[e.signal] ?? 'bg-ink/30'}`} title={e.signal} />
+        <span className="text-ink/60">{e.source}{e.metric ? ` · ${e.metric}` : ''}</span>
+        <span className="text-ink/30">{whenLabel(e.time_range)}</span>
+        {e.status === 'unavailable' && <span className="text-red-600">unavailable</span>}
+      </div>
+      <div className="mt-1 text-ink/80">{e.observation}</div>
+      {e.query && (
+        <div className="mt-1 truncate mono text-[11px] text-ink/35" title={e.query}>
+          {e.query}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const CONF_STYLE: Record<string, string> = {
+  high: 'bg-emerald-500/15 text-emerald-700',
+  medium: 'bg-amber-500/15 text-amber-700',
+  low: 'bg-sky-500/15 text-sky-700',
+  unsupported: 'bg-ink/10 text-ink/50',
+};
+
+function HypothesesPanel({ payload }: { payload: HypothesesPayload }) {
+  return (
+    <div className="rounded-xl bg-surface p-3 ring-1 ring-ink/10 text-sm space-y-3">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-ink/40">
+        Hypotheses — ranked by evidence
+      </div>
+      {payload.hypotheses.length === 0 && (
+        <div className="text-ink/60">No hypothesis could be supported by the gathered evidence.</div>
+      )}
+      {payload.hypotheses.map((h) => (
+        <div key={h.id} className="space-y-1">
+          <div className="flex items-start gap-2">
+            <span className="mono text-xs font-semibold text-accent">{h.id}</span>
+            <span className="flex-1 text-ink/90">{h.statement}</span>
+            <span
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${CONF_STYLE[h.confidence.label]}`}
+              title={h.confidence.basis}
+            >
+              {h.confidence.label}
+              {h.confidence.label !== 'unsupported' ? ` · est. ${(h.confidence.estimate * 100).toFixed(0)}%` : ''}
+            </span>
+          </div>
+          <div className="ml-6 text-xs text-ink/50">
+            {h.supporting.length > 0 ? `Supported by ${h.supporting.join(', ')}` : 'No supporting evidence'}
+            {h.contradicting.length > 0 && ` · contradicted by ${h.contradicting.join(', ')}`}
+          </div>
+          {h.to_confirm && <div className="ml-6 text-xs text-ink/50">To confirm: {h.to_confirm}</div>}
+          {h.notes.map((n) => (
+            <div key={n} className="ml-6 text-xs text-amber-700">⚠ {n}</div>
+          ))}
+        </div>
+      ))}
+      <div className="text-[11px] text-ink/40">Confidence is a heuristic estimate from the cited evidence, not a calibrated probability.</div>
+      {payload.limitations.length > 0 && (
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-ink/40">Not measured</div>
+          <ul className="mt-1 list-disc pl-5 text-xs text-ink/60 space-y-0.5">
+            {payload.limitations.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
 }
