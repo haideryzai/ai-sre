@@ -27,7 +27,10 @@ Open `http://<server-host>:5173` and register the first user. That sign-up
 creates the organization; the agent bundled in the compose file then registers
 itself as the local server and starts reporting — no enrollment token, no
 manual setup. Metrics and logs from this host land in the same stack
-(Prometheus `:9090`, Loki `:3100`, Grafana `:3001`).
+(Prometheus `:9090`, Loki `:3100`). Grafana is optional and off by default:
+`npm run grafana` starts it on `:3001`. It has anonymous read access to every
+server's telemetry and bypasses the app's per-tenant query scoping, so use it
+only on a single-tenant box.
 
 Everything runs on one box by default. **Watching more servers is the same
 product, not a different one:** create the server in the app, then run the agent
@@ -438,8 +441,8 @@ later want marketing pages or RSC). TypeScript, Tailwind, shadcn/ui.
   live: which sub-agent is running, which tools were called, the diagnosis, and
   any proposed action inline.
 - **Metrics Explorer** — charts (CPU/RAM/disk/load) via the backend PromQL
-  proxy, plus a LogQL pane. Grafana stays available on :3001 for everything
-  this view does not cover.
+  proxy, plus a LogQL pane. Grafana is available as an opt-in extra
+  (`npm run grafana`, :3001) for everything this view does not cover.
 - **Incident Center** — incident detail with root cause and recommendations,
   linked to the investigation that produced it.
 - **Action Approval Panel** — pending proposals with rationale + confidence and

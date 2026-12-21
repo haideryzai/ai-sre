@@ -186,11 +186,6 @@ export default function Metrics() {
           )}
         </Card>
       </section>
-
-      <p className="text-xs text-ink/30">
-        Grafana is running alongside this stack on port 3001 with the same Prometheus and Loki
-        sources, for anything this view does not cover yet.
-      </p>
     </Page>
   );
 }
