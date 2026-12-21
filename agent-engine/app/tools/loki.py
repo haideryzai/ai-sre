@@ -5,20 +5,11 @@ from typing import Any
 import httpx
 
 from ..config import settings
+from .scope import ScopeError, scope_logql
 
 # A log query that matches everything is useless as evidence and expensive to
 # run, so the log agent always asks for a stream selector plus a filter.
 DEFAULT_ERROR_FILTER = '|~ "(?i)(error|fatal|panic|exception|timeout|refused|502|503|504)"'
-
-
-def scope(logql: str, server_id: str) -> str:
-    """Constrain a LogQL query to one server's streams.
-
-    Loki labels every line the agent ships with server_id; injecting the label
-    here means a question about one box can never pull in another's logs."""
-    if "server_id" in logql:
-        return logql
-    return re.sub(r"\{", f'{{server_id="{server_id}",', logql, count=1)
 
 
 async def query_logs(
@@ -32,7 +23,10 @@ async def query_logs(
     Returns the matched lines flattened into a chronological list, which is what
     the root-cause agent can actually reason over — the raw stream-of-streams
     shape Loki returns is mostly noise in a prompt."""
-    query = scope(logql, server_id)
+    try:
+        query = scope_logql(logql, server_id)
+    except ScopeError as e:
+        return {"ok": False, "error": f"query refused: {e}", "query": logql, "lines": []}
     params = {
         "query": query,
         "limit": str(limit),

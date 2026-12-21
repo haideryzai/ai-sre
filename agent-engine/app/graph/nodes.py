@@ -24,10 +24,8 @@ MONITORING_QUERIES = {
 }
 
 # Log streams worth reading for an operational question, in the order they tend
-# to be useful. Each is filtered for error-shaped lines. Every selector here is
-# label-only and carries no server_id, so scope() injects one — a selector that
-# already named server_id would be passed through untouched and could reach
-# another tenant's streams.
+# to be useful. Each is filtered for error-shaped lines. Selectors here must not
+# name server_id: scope_logql() injects it and rejects queries that try to.
 LOG_STREAMS = [
     ("system", '{job="varlogs"}'),
     ("any", '{job=~".+"}'),
