@@ -48,12 +48,13 @@ scenarios. Set a real LLM provider first; `mock` produces canned prose.
 - No structured incident-timeline view; dashboard thresholds fixed.
 - Container remediation needs the Docker socket, which is not mounted by default.
 - No UI for credential rotate/revoke (API only).
-- No license, and the repository is already public; see
-  [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md).
+- The repository is already public and the git history carries a personal
+  email; see [PUBLIC_RELEASE_AUDIT.md](PUBLIC_RELEASE_AUDIT.md).
 
 ## Submission checklist
 
-- [ ] Choose a license; fill the contact placeholders (`SECURITY.md`, `CODE_OF_CONDUCT.md`)
+- [x] License chosen: Apache-2.0 (uncommitted)
+- [ ] Fill the contact placeholders (`SECURITY.md`, `CODE_OF_CONDUCT.md`)
 - [ ] Commit the working tree; confirm CI is green on GitHub (CI has not run yet)
 - [ ] Record the demo run with a real LLM provider
 - [ ] Decide repository visibility and history clean-up (audit §1, §3)

@@ -6,6 +6,7 @@ and has no tagged release yet.
 ## [Unreleased]
 
 ### Added
+- Apache-2.0 `LICENSE` and `NOTICE`.
 - Evidence-driven investigations: numbered evidence items, scored hypotheses,
   citation validation, and an explicit "Not measured" list.
 - Closed-loop verification: before/after CPU, memory and disk snapshots around

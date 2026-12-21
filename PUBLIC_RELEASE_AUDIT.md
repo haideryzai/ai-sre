@@ -46,14 +46,15 @@ before release** (see Required actions).
 
 ## 4. Licensing
 
-- **No LICENSE file exists, so the code is all-rights-reserved today**, even
-  though the repo is public. Nobody may legally use or contribute to it.
-- **Recommendation (not applied): Apache-2.0.** It permits commercial use, adds
+- **Fixed:** the project is now Apache-2.0 (`LICENSE`, `NOTICE`, uncommitted).
+  Until it is committed and pushed, the public repo is still all-rights-reserved.
+- **Rationale for Apache-2.0:** It permits commercial use, adds
   an explicit patent grant (relevant for infrastructure tooling and
   contributions), and is compatible with every dependency here. MIT is simpler
   and also fine. Choose AGPL-3.0 only if you want to prevent others offering a
-  hosted version without sharing changes. Whichever you pick, it is your call
-  and should be added in one commit with a copyright line.
+  hosted version without sharing changes. You chose Apache-2.0.
+  `NOTICE` carries `Copyright 2026 Haider Zaman`; change it if the copyright
+  holder should be different (e.g. a company).
 - Dependencies: npm packages are MIT/ISC/Apache/BSD/0BSD plus MPL-2.0
   (`lightningcss`, file-level copyleft, fine). Python deps are MIT/Apache/BSD.
   The Go dependency (gorilla/websocket) is BSD. The six unlicensed npm entries
@@ -101,7 +102,7 @@ README of its own beyond what the root provides.
 
 1. Decide C1: make the repo private until the rest is done, or accept the
    current exposure.
-2. Choose and add a LICENSE.
+2. Commit `LICENSE` and `NOTICE` (done in the working tree; check the copyright line).
 3. Decide on the history/email question (section 3).
 4. Fill the two contact placeholders; enable GitHub private vulnerability
    reporting on the repo.

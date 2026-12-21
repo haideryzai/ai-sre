@@ -7,10 +7,9 @@ evidence, and says what it could **not** measure. If a fix is warranted it
 proposes one, and nothing runs until a person approves it. After an approved
 action runs, ai-sre re-measures and reports whether the problem went away.
 
-> **Status: pre-1.0, no license applied yet.** It works end to end on a single
-> Linux host and is tested, but it is early. See [what is and isn't built](docs/ARCHITECTURE.md#9-status-and-roadmap)
-> before relying on it. Until a license is added, the code is "all rights
-> reserved" by default, whatever the repository's visibility.
+> **Status: pre-1.0.** It works end to end on a single Linux host and is
+> tested, but it is early. See [what is and isn't built](docs/ARCHITECTURE.md#9-status-and-roadmap)
+> before relying on it. Licensed under [Apache-2.0](LICENSE).
 
 ## What makes it different
 
@@ -76,7 +75,7 @@ Everything binds to `127.0.0.1`. To expose it, read
 | [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md) | Trust boundaries, what is enforced, known gaps |
 | [docs/DEMO.md](docs/DEMO.md) | A reproducible demo and its honest limits |
 | [remote-agent/README.md](remote-agent/README.md) | The Go agent and its action allowlist |
-| [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) | Project policies |
+| [LICENSE](LICENSE) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CHANGELOG.md](CHANGELOG.md) | Project policies |
 
 ## Components
 

@@ -19,5 +19,6 @@
     "dev:backend": "npm -w backend run dev",
     "dev:frontend": "npm -w frontend run dev",
     "build": "npm -w shared run build && npm -w backend run build && npm -w frontend run build"
-  }
+  },
+  "license": "Apache-2.0"
 }

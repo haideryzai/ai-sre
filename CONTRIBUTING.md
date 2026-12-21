@@ -46,6 +46,7 @@ Update docs in the same PR. CI must pass.
 
 ## Licensing
 
-The project has no license yet; the maintainers will choose one before accepting
-outside contributions. Until then, please open an issue to discuss rather than
-sending large patches.
+The project is licensed under [Apache-2.0](LICENSE). Unless you state
+otherwise, a contribution you submit is licensed under the same terms
+(Apache-2.0 section 5). Do not submit code you do not have the right to license
+this way.
