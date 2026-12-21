@@ -94,6 +94,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     image: aiops/backend:dev
+    pull_policy: build  # built locally; never try to pull aiops/* from a registry
     command: ["node", "backend/dist/db/migrate.js", "up"]
     environment:
       <<: *service-secrets
@@ -110,6 +111,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     image: aiops/backend:dev
+    pull_policy: build  # built locally; never try to pull aiops/* from a registry
     ports:
       - "${BACKEND_PORT:-4000}:4000"
     environment:
@@ -143,6 +145,7 @@ services:
       context: agent-engine
       dockerfile: Dockerfile
     image: aiops/agent-engine:dev
+    pull_policy: build  # built locally; never try to pull aiops/* from a registry
     ports:
       - "${AGENT_ENGINE_PORT:-8000}:8000"
     environment:
@@ -175,6 +178,7 @@ services:
       context: .
       dockerfile: frontend/Dockerfile
     image: aiops/frontend:dev
+    pull_policy: build  # built locally; never try to pull aiops/* from a registry
     ports:
       - "${FRONTEND_PORT:-5173}:80"
     depends_on:
@@ -194,6 +198,7 @@ services:
       context: remote-agent
       dockerfile: Dockerfile
     image: aiops/remote-agent:dev
+    pull_policy: build  # built locally; never try to pull aiops/* from a registry
     command:
       - --backend-url=http://backend:4000
       - --loki-url=http://loki:3100
