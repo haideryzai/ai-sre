@@ -120,7 +120,14 @@ export interface Proposal {
   created_at: string;
 }
 
+export type VerificationVerdict =
+  | 'resolved' | 'improved' | 'unchanged' | 'worse' | 'inconclusive' | 'unavailable' | 'not_run';
+
 export interface Execution {
+  verification_status?: 'pending' | 'complete' | null;
+  verification_verdict?: VerificationVerdict | null;
+  verification_summary?: string | null;
+  verification_settle_seconds?: number | null;
   id: string;
   proposal_id: string;
   server_id: string;

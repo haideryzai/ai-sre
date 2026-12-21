@@ -16,16 +16,22 @@ registry is refused before any code runs. There is no shell handler and no way
 to register one at runtime, so `{"action":"shell","cmd":"rm -rf /"}` is not
 representable.
 
-This build ships the Phase-1 read-only actions:
+Read-only actions, always available:
 
 | action | args | notes |
 | --- | --- | --- |
 | `get_processes` | `limit` (≤200), `sort` (`cpu`\|`mem`) | two `/proc` samples 300ms apart for CPU% |
 | `tail_logs` | `path`, `lines` (≤5000), `grep` | `path` must match `--log-paths`; `grep` filters before the line limit |
+| `k8s_get_pods` | namespace | only registered when running in-cluster |
 
-Mutating actions (`restart_nginx`, `kill_process`, …) are Phase 3. They will
-land here only behind the backend's proposal → policy → human-approval path
-(docs/ARCHITECTURE.md §7.4).
+Mutating actions are registered **unless the agent is read-only** (`AIOPS_READ_ONLY=true`):
+`restart_container`, `scale_service`, `restart_nginx`, `clear_temp_files` (only
+under `AIOPS_TEMP_PATHS`), `kill_process`, and in-cluster `k8s_rollout_restart` /
+`k8s_scale_deployment`. The agent never decides to run them: the backend sends
+one only after a stored proposal, a passing policy check and a recorded approval
+(docs/ARCHITECTURE.md §7.4). Every action has a 90 s timeout and its output is
+capped at 1 MiB. Container actions need the Docker socket, which the compose file
+leaves unmounted because mounting it is root-equivalent on the host.
 
 ## Build & run
 

@@ -1,27 +1,34 @@
-# Self-hosted stack: clone on the server you want to watch, then
+# ai-sre self-hosted stack.
 #
+#   ./scripts/setup-env.sh          # once: creates .env with strong random secrets
 #   docker compose up -d --build
 #
-# and open http://<server-host>:5173. The bundled agent registers itself against
-# this same host, so the first sign-up already has a server to investigate — no
-# enrollment step. To watch additional servers, create them in the app and run
-# the agent image there with --enroll-token (see remote-agent/README.md).
+# then open http://localhost:5173 and register. That sign-up
+# creates the organization; the bundled agent registers itself as the local
+# server and starts reporting — no enrollment token.
 #
-#   docker compose up -d postgres redis prometheus loki
-#                                           # infra only, services run on the host
+# Every published port binds to 127.0.0.1 by default. To reach the UI/backend from
+# other machines set BIND_ADDR=0.0.0.0 in .env (put a TLS reverse proxy in front
+# first — see docs/SELF_HOSTING.md). Loki is separate (LOKI_BIND_ADDR) because
+# agents on OTHER servers push logs to it; it has no authentication, so only
+# widen it behind a firewall or VPN (docs/SECURITY_MODEL.md).
 #
-# Frontend: http://localhost:5173   Backend:    http://localhost:4000
-# Prometheus: http://localhost:9090   Grafana (opt-in, --profile grafana): http://localhost:3001
+# To watch additional servers, create them in the app and run the agent image
+# there with --enroll-token (see remote-agent/README.md).
 #
-# Every host port is overridable from a root .env (see .env.example) — set
-# POSTGRES_PORT/REDIS_PORT if another project already owns 5432/6379.
+#   docker compose up -d postgres redis prometheus loki   # infra only
+#   npm run grafana                                        # optional Grafana on :3001
+#
+# Host ports are overridable from .env (see .env.example) — set POSTGRES_PORT /
+# REDIS_PORT if another project already owns 5432 / 6379.
 name: aiops
 
 x-service-secrets: &service-secrets
-  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-access-secret-change-me}
-  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-dev-refresh-secret-change-me}
-  JWT_AGENT_SECRET: ${JWT_AGENT_SECRET:-dev-agent-secret-change-me}
-  INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:-dev-internal-secret-change-me}
+  # Required. Run ./scripts/setup-env.sh once to generate strong values.
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?run ./scripts/setup-env.sh to create .env}
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?run ./scripts/setup-env.sh to create .env}
+  JWT_AGENT_SECRET: ${JWT_AGENT_SECRET:?run ./scripts/setup-env.sh to create .env}
+  INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?run ./scripts/setup-env.sh to create .env}
 
 services:
   postgres:
@@ -31,7 +38,7 @@ services:
       POSTGRES_PASSWORD: aiops
       POSTGRES_DB: aiops
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -41,12 +48,12 @@ services:
       retries: 10
 
   redis:
-    image: redis:7
+    image: redis:7.2-alpine  # last BSD-licensed Redis line; 7.4+ is source-available
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
-      - redis_data:/data
+      - redis_data_72:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -54,9 +61,9 @@ services:
       retries: 10
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.17.0
     ports:
-      - "${PROMETHEUS_PORT:-9090}:9090"
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
     # Lets the remote-agents scrape job also reach an agent running on the host.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -65,9 +72,9 @@ services:
       - prometheus_data:/prometheus
 
   loki:
-    image: grafana/loki:latest
+    image: grafana/loki:3.7.11
     ports:
-      - "${LOKI_PORT:-3100}:3100"
+      - "${LOKI_BIND_ADDR:-127.0.0.1}:${LOKI_PORT:-3100}:3100"
     command: ["-config.file=/etc/loki/loki.yml"]
     volumes:
       - ./infra/loki/loki.yml:/etc/loki/loki.yml:ro
@@ -78,9 +85,9 @@ services:
   # backend's per-tenant query scoping — use it on a single-tenant box only.
   grafana:
     profiles: ["grafana"]
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.4.0
     ports:
-      - "${GRAFANA_PORT:-3001}:3000"
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
@@ -117,10 +124,13 @@ services:
     image: aiops/backend:dev
     pull_policy: build  # built locally; never try to pull aiops/* from a registry
     ports:
-      - "${BACKEND_PORT:-4000}:4000"
+      - "${BIND_ADDR:-127.0.0.1}:${BACKEND_PORT:-4000}:4000"
     environment:
       <<: *service-secrets
       NODE_ENV: production
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      VERIFY_SETTLE_SECONDS: ${VERIFY_SETTLE_SECONDS:-45}
+      ALLOW_INSECURE_DEFAULTS: ${ALLOW_INSECURE_DEFAULTS:-false}
       PORT: 4000
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgres://aiops:aiops@postgres:5432/aiops
@@ -151,7 +161,7 @@ services:
     image: aiops/agent-engine:dev
     pull_policy: build  # built locally; never try to pull aiops/* from a registry
     ports:
-      - "${AGENT_ENGINE_PORT:-8000}:8000"
+      - "127.0.0.1:${AGENT_ENGINE_PORT:-8000}:8000"
     environment:
       <<: *service-secrets
       PORT: 8000
@@ -184,7 +194,7 @@ services:
     image: aiops/frontend:dev
     pull_policy: build  # built locally; never try to pull aiops/* from a registry
     ports:
-      - "${FRONTEND_PORT:-5173}:80"
+      - "${BIND_ADDR:-127.0.0.1}:${FRONTEND_PORT:-5173}:80"
     depends_on:
       - backend
     healthcheck:
@@ -238,7 +248,7 @@ services:
 
 volumes:
   postgres_data:
-  redis_data:
+  redis_data_72:
   prometheus_data:
   loki_data:
   grafana_data:

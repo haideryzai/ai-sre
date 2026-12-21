@@ -6,6 +6,7 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { agentGateway } from './agents/gateway.js';
 import { closeDb } from './config/db.js';
+import { resumePendingVerifications } from './actions/verification.js';
 
 const app = createApp();
 
@@ -45,6 +46,9 @@ agentGateway.attach(server);
 
 server.listen(env.PORT, () => {
   logger.info(`backend listening on :${env.PORT} (${env.NODE_ENV})`);
+  resumePendingVerifications()
+    .then((n) => n && logger.info({ pending: n }, 'resumed pending verifications'))
+    .catch((err) => logger.warn({ err }, 'could not resume pending verifications'));
 });
 
 async function shutdown(signal: string) {

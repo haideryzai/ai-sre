@@ -153,6 +153,25 @@ export interface ActionExecutionsTable {
   finished_at: Timestamp | null;
 }
 
+export type VerificationVerdict =
+  | 'resolved' | 'improved' | 'unchanged' | 'worse' | 'inconclusive' | 'unavailable' | 'not_run';
+
+export interface ActionVerificationsTable {
+  id: Generated<string>;
+  execution_id: string;
+  proposal_id: string;
+  org_id: string;
+  server_id: string;
+  status: ColumnType<'pending' | 'complete', 'pending' | 'complete' | undefined, 'pending' | 'complete'>;
+  verdict: VerificationVerdict | null;
+  before: ColumnType<unknown, string | null | undefined, string | null>;
+  after: ColumnType<unknown, string | null | undefined, string | null>;
+  summary: string | null;
+  settle_seconds: number;
+  created_at: Generated<Timestamp>;
+  completed_at: Timestamp | null;
+}
+
 export interface ActionPoliciesTable {
   id: Generated<string>;
   org_id: string;
@@ -209,6 +228,7 @@ export interface Database {
   db_connections: DbConnectionsTable;
   remediation_proposals: RemediationProposalsTable;
   action_executions: ActionExecutionsTable;
+  action_verifications: ActionVerificationsTable;
   action_policies: ActionPoliciesTable;
   audit_logs: AuditLogsTable;
   api_keys: ApiKeysTable;

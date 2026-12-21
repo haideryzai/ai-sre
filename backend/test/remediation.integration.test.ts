@@ -225,3 +225,152 @@ d('credential lifecycle', () => {
     expect(rows.map((r) => r.action)).toEqual(expect.arrayContaining(['server.credentials_rotated', 'server.credentials_revoked']));
   });
 });
+
+
+/** A controllable Prometheus: the test sets what the "server" currently reports. */
+const prom: { cpu: number | null; memory: number | null; disk: number | null; up: number | null; down: boolean } = {
+  cpu: null, memory: null, disk: null, up: 1, down: false,
+};
+function fakePrometheus(input: RequestInfo | URL): Promise<Response> {
+  if (prom.down) return Promise.reject(new Error('connect ECONNREFUSED'));
+  const q = new URL(String(input)).searchParams.get('query') ?? '';
+  const v = q.includes('node_cpu') ? prom.cpu : q.includes('node_memory') ? prom.memory
+    : q.includes('node_filesystem') ? prom.disk : q.includes('aiops_agent_up') ? prom.up : null;
+  const result = v === null ? [] : [{ value: [0, String(v)] }];
+  return Promise.resolve(new Response(JSON.stringify({ data: { result } }), { status: 200 }));
+}
+
+d('closed-loop verification', () => {
+  let a: Tenant;
+  let b: Tenant;
+  let ver: typeof import('../src/actions/verification.js');
+  const realFetch = globalThis.fetch;
+
+  beforeAll(async () => {
+    ver = await import('../src/actions/verification.js');
+  });
+  beforeEach(async () => {
+    dispatch.mockReset();
+    Object.assign(prom, { cpu: 95, memory: 20, disk: 30, up: 1, down: false });
+    globalThis.fetch = ((i: RequestInfo | URL) => fakePrometheus(i)) as typeof fetch;
+    a = await tenant('va');
+    b = await tenant('vb');
+  });
+  afterAll(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const execute = async (t: Tenant) => {
+    const id = (await m.inv.persistProposal(t.orgId, t.invId, {
+      action: 'restart_container', target: { server_id: t.serverId, container: 'api' }, confidence: 0.8, rationale: 'r',
+    }))!;
+    const res = (await m.actions.approve(auth(t), id)) as { status: string; verification_id: string | null };
+    return { id, res };
+  };
+  const row = (vid: string) => m.db.selectFrom('action_verifications').selectAll().where('id', '=', vid).executeTakeFirstOrThrow();
+  const openIncident = (t: Tenant) =>
+    m.db.insertInto('incidents').values({
+      org_id: t.orgId, title: 'high cpu', severity: 'major', root_cause: null, summary: null,
+      server_id: t.serverId, investigation_id: t.invId, resolved_at: null,
+    }).returning('id').executeTakeFirstOrThrow();
+
+  it('records a before-snapshot, then a verified recovery moves the incident to mitigated (not resolved)', async () => {
+    dispatch.mockResolvedValue({ ok: true });
+    const inc = await openIncident(a);
+    const { res } = await execute(a);
+    expect(res.status).toBe('executed');
+    const pending = await row(res.verification_id!);
+    expect(pending.status).toBe('pending');
+    expect((pending.before as { metrics: { cpu: number } }).metrics.cpu).toBe(95);
+
+    prom.cpu = 12; // the fix worked
+    expect(await ver.completeVerification(res.verification_id!)).toBe('resolved');
+    const done = await row(res.verification_id!);
+    expect(done.status).toBe('complete');
+    expect(done.verdict).toBe('resolved');
+    expect((done.after as { metrics: { cpu: number } }).metrics.cpu).toBe(12);
+
+    const incident = await m.db.selectFrom('incidents').select('status').where('id', '=', inc.id).executeTakeFirstOrThrow();
+    expect(incident.status).toBe('mitigated');
+    const audits = await m.db.selectFrom('audit_logs').select('action').where('org_id', '=', a.orgId).execute();
+    expect(audits.map((x) => x.action)).toEqual(expect.arrayContaining(['action.verified', 'incident.mitigated']));
+  });
+
+  it('exit code zero is NOT recovery: unchanged telemetry leaves the incident open', async () => {
+    dispatch.mockResolvedValue({ ok: true });
+    const inc = await openIncident(a);
+    const { res } = await execute(a);
+    prom.cpu = 94; // action "succeeded" but nothing changed
+    expect(await ver.completeVerification(res.verification_id!)).toBe('unchanged');
+    const incident = await m.db.selectFrom('incidents').select('status').where('id', '=', inc.id).executeTakeFirstOrThrow();
+    expect(incident.status).toBe('open');
+    const p = await m.db.selectFrom('remediation_proposals').select('status').where('id', '=', res.verification_id ? (await row(res.verification_id)).proposal_id : '').executeTakeFirstOrThrow();
+    expect(p.status).toBe('executed'); // agent-reported fact is kept separate from the verdict
+  });
+
+  it('a server that stops reporting is "unavailable", never resolved', async () => {
+    dispatch.mockResolvedValue({ ok: true });
+    const inc = await openIncident(a);
+    const { res } = await execute(a);
+    Object.assign(prom, { cpu: null, memory: null, disk: null, up: 0 });
+    expect(await ver.completeVerification(res.verification_id!)).toBe('unavailable');
+    const incident = await m.db.selectFrom('incidents').select('status').where('id', '=', inc.id).executeTakeFirstOrThrow();
+    expect(incident.status).toBe('open');
+  });
+
+  it('when the agent reports failure: evidence preserved, nothing verified, no alternative action', async () => {
+    dispatch.mockResolvedValue({ ok: false, error: 'no such container' });
+    const { id, res } = await execute(a);
+    expect(res.status).toBe('failed');
+    const v = await row(res.verification_id!);
+    expect(v.status).toBe('complete');
+    expect(v.verdict).toBe('not_run');
+    expect(v.summary).toMatch(/no alternative action/);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    const p = await m.db.selectFrom('remediation_proposals').select(['status', 'investigation_id']).where('id', '=', id).executeTakeFirstOrThrow();
+    expect(p.status).toBe('failed');
+  });
+
+  it('when dispatch throws: verification is closed as not_run', async () => {
+    dispatch.mockRejectedValue(new Error('agent offline'));
+    const id = (await m.inv.persistProposal(a.orgId, a.invId, { action: 'restart_container', target: { server_id: a.serverId }, confidence: 1, rationale: 'r' }))!;
+    await expect(m.actions.approve(auth(a), id)).rejects.toThrow('agent offline');
+    const v = await m.db.selectFrom('action_verifications').selectAll().where('proposal_id', '=', id).executeTakeFirstOrThrow();
+    expect(v.verdict).toBe('not_run');
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('Prometheus being down never blocks the action, and the verdict is unavailable', async () => {
+    dispatch.mockResolvedValue({ ok: true });
+    prom.down = true;
+    const { res } = await execute(a);
+    expect(res.status).toBe('executed');
+    const before = (await row(res.verification_id!)).before as { errors: string[] };
+    expect(before.errors.length).toBeGreaterThan(0);
+    expect(await ver.completeVerification(res.verification_id!)).toBe('unavailable');
+  });
+
+  it('completing twice does nothing the second time', async () => {
+    dispatch.mockResolvedValue({ ok: true });
+    const { res } = await execute(a);
+    prom.cpu = 10;
+    expect(await ver.completeVerification(res.verification_id!)).toBe('resolved');
+    expect(await ver.completeVerification(res.verification_id!)).toBeNull();
+  });
+
+  it('verdicts are tenant-scoped in the execution history', async () => {
+    dispatch.mockResolvedValue({ ok: true });
+    await execute(a);
+    const mine = await m.actions.listExecutions(a.orgId);
+    const theirs = await m.actions.listExecutions(b.orgId);
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine[0]!.verification_status).toBe('pending');
+    expect(theirs).toHaveLength(0);
+  });
+
+  it('pending verifications are picked up after a restart', async () => {
+    dispatch.mockResolvedValue({ ok: true });
+    await execute(a);
+    expect(await ver.resumePendingVerifications()).toBeGreaterThan(0);
+  });
+});

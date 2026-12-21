@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { z } from 'zod';
+import { weakSecrets } from './secrets.js';
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -18,6 +19,15 @@ const schema = z.object({
 
   AGENT_ENGINE_URL: z.string().url().default('http://localhost:8000'),
   INTERNAL_API_SECRET: z.string().min(8),
+
+  // Seconds to wait after an approved action before re-measuring telemetry.
+  VERIFY_SETTLE_SECONDS: z.coerce.number().int().min(0).default(45),
+
+  // Comma-separated browser origins allowed to call the API. Unset = any origin
+  // (the API authenticates with bearer tokens, not cookies).
+  CORS_ORIGINS: z.string().optional(),
+  // Escape hatch for throwaway demos only: allow placeholder secrets in production.
+  ALLOW_INSECURE_DEFAULTS: z.enum(['true', 'false']).default('false'),
 
   PROMETHEUS_URL: z.string().url().default('http://localhost:9090'),
   LOKI_URL: z.string().url().default('http://localhost:3100'),
@@ -42,6 +52,28 @@ if (!parsed.success) {
   // eslint-disable-next-line no-console
   console.error('Invalid environment configuration:', parsed.error.flatten().fieldErrors);
   process.exit(1);
+}
+
+if (parsed.data.NODE_ENV === 'production') {
+  const d = parsed.data;
+  const weak = weakSecrets({
+    JWT_ACCESS_SECRET: d.JWT_ACCESS_SECRET,
+    JWT_REFRESH_SECRET: d.JWT_REFRESH_SECRET,
+    JWT_AGENT_SECRET: d.JWT_AGENT_SECRET,
+    INTERNAL_API_SECRET: d.INTERNAL_API_SECRET,
+  });
+  if (weak.length && parsed.data.ALLOW_INSECURE_DEFAULTS !== 'true') {
+    // eslint-disable-next-line no-console
+    console.error(
+      `Refusing to start in production with weak secrets:\n  - ${weak.join('\n  - ')}\n` +
+        'Run ./scripts/setup-env.sh to generate strong values, or set ALLOW_INSECURE_DEFAULTS=true for a throwaway demo.',
+    );
+    process.exit(1);
+  }
+  if (weak.length) {
+    // eslint-disable-next-line no-console
+    console.warn('WARNING: running with weak secrets (ALLOW_INSECURE_DEFAULTS=true). Do not expose this instance.');
+  }
 }
 
 export const env = parsed.data;

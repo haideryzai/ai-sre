@@ -7,10 +7,11 @@ scrape_configs:
     static_configs:
       - targets: ["localhost:9090"]
 
-  # Remote Agents expose node metrics here. Two dev targets: the containerised
-  # agent from the root compose file (`--profile agent`), and an agent running on
-  # the host via host.docker.internal. Whichever is absent simply reports down.
-  # In prod these are discovered per enrolled server.
+  # Remote Agents expose node metrics here. Targets are STATIC: the bundled
+  # agent from the root compose file, and an agent on the Docker host via
+  # host.docker.internal (whichever is absent reports down). Agents on other
+  # servers are not scraped until you add them to this list; there is no
+  # automatic discovery yet (docs/ARCHITECTURE.md §9).
   # The agent labels every series with server_id itself, so nothing is added here.
   - job_name: remote-agents
     static_configs:

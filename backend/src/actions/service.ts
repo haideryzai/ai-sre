@@ -6,6 +6,7 @@ import { isActionAllowed, autoApprovalFor } from '../policies/service.js';
 import { agentGateway } from '../agents/gateway.js';
 import { physicalServerId } from '../servers/service.js';
 import { logger } from '../config/logger.js';
+import { beginVerification, scheduleVerification, skipVerification } from './verification.js';
 import type { AuthContext } from '../middleware/types.js';
 
 export async function listPending(orgId: string) {
@@ -34,6 +35,7 @@ export async function listExecutions(orgId: string) {
     .selectFrom('action_executions')
     .innerJoin('remediation_proposals', 'remediation_proposals.id', 'action_executions.proposal_id')
     .leftJoin('users', 'users.id', 'action_executions.executed_by')
+    .leftJoin('action_verifications', 'action_verifications.execution_id', 'action_executions.id')
     .select([
       'action_executions.id',
       'action_executions.proposal_id',
@@ -44,6 +46,12 @@ export async function listExecutions(orgId: string) {
       'action_executions.finished_at',
       'remediation_proposals.action',
       'users.email as executed_by_email',
+      'action_verifications.status as verification_status',
+      'action_verifications.verdict as verification_verdict',
+      'action_verifications.summary as verification_summary',
+      'action_verifications.before as verification_before',
+      'action_verifications.after as verification_after',
+      'action_verifications.settle_seconds as verification_settle_seconds',
     ])
     .where('remediation_proposals.org_id', '=', orgId)
     .orderBy('action_executions.started_at', 'desc')
@@ -157,6 +165,14 @@ async function executeProposal(proposal: PendingProposal, approver: Approver) {
     .returning(['id'])
     .executeTakeFirstOrThrow();
 
+  // Snapshot telemetry BEFORE the action so recovery can be measured, not assumed.
+  const verificationId = await beginVerification({
+    executionId: exec.id,
+    proposalId: id,
+    orgId,
+    serverId,
+  });
+
   try {
     const { action, ...args } = proposal.target as Record<string, unknown>;
     void action;
@@ -180,7 +196,17 @@ async function executeProposal(proposal: PendingProposal, approver: Approver) {
       target: { proposal_id: id, server_id: serverId },
       metadata: { ok: result.ok, auto: approver.kind === 'policy' },
     });
-    return { status: result.ok ? 'executed' : 'failed', result };
+    if (result.ok) {
+      // "ok" only means the agent ran it. Whether the problem is gone is decided
+      // later, from fresh telemetry.
+      scheduleVerification(verificationId);
+    } else {
+      await skipVerification(
+        verificationId,
+        'The agent reported that the action failed, so nothing was verified. The original evidence is preserved in the investigation; no alternative action was taken.',
+      );
+    }
+    return { status: result.ok ? 'executed' : 'failed', result, verification_id: verificationId };
   } catch (err) {
     await db
       .updateTable('action_executions')
@@ -188,6 +214,10 @@ async function executeProposal(proposal: PendingProposal, approver: Approver) {
       .where('id', '=', exec.id)
       .execute();
     await db.updateTable('remediation_proposals').set({ status: 'failed' }).where('id', '=', id).execute();
+    await skipVerification(
+      verificationId,
+      'The action could not be dispatched (agent unreachable or error), so nothing was verified. No alternative action was taken.',
+    );
     throw err;
   }
 }

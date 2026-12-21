@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: The problem you are trying to solve }
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes: { label: What you would like to see }
+  - type: textarea
+    id: safety
+    attributes:
+      label: Does it let anything change a server?
+      description: "If so, how would it stay behind proposal, policy check and human approval?"

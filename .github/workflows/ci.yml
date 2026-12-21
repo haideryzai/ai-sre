@@ -1,0 +1,66 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm -w shared run build
+      - run: npm -w backend run typecheck
+      - run: npm -w backend test
+      # Starts a throwaway Postgres container (Docker is preinstalled on the runner).
+      - run: npm -w backend run test:integration
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm -w shared run build
+      - run: npm -w frontend run build
+
+  agent-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r agent-engine/requirements.txt -r agent-engine/requirements-dev.txt
+      - run: pytest
+        working-directory: agent-engine
+
+  remote-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: remote-agent/go.mod }
+      - run: go vet ./...
+        working-directory: remote-agent
+      - run: go test ./...
+        working-directory: remote-agent
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose file is valid with generated secrets
+        run: |
+          ./scripts/setup-env.sh
+          docker compose config -q
+      - name: Compose refuses to start without secrets
+        run: |
+          rm -f .env
+          if docker compose config -q 2>/dev/null; then echo "expected failure"; exit 1; fi

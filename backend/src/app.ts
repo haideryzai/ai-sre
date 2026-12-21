@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import { pinoHttp } from 'pino-http';
 import { logger } from './config/logger.js';
+import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { authRouter } from './auth/routes.js';
 import { orgsRouter } from './orgs/routes.js';
@@ -22,7 +23,7 @@ import { internalRouter } from './internal/routes.js';
 export function createApp() {
   const app = express();
 
-  app.use(cors());
+  app.use(cors(env.CORS_ORIGINS ? { origin: env.CORS_ORIGINS.split(',').map((o) => o.trim()) } : undefined));
   app.use(express.json({ limit: '1mb' }));
   app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/health' } }));
 

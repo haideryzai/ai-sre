@@ -501,16 +501,22 @@ Query, React Router.
 
 ## 5. Remote Agent (deployable daemon — recommend Go)
 
-A small static binary installed on each monitored server. Go is the natural
-fit: one binary, no runtime to install, low footprint, easy to ship as `.deb`
-or container.
+A small static Go binary installed on each monitored server: one binary, no
+runtime, low footprint. Today it is built from source (`remote-agent/`) or as a
+container image (`remote-agent/Dockerfile`, tagged `aiops/remote-agent:dev` by
+the root compose file). There is no published package or registry image yet.
 
 ```bash
-# distribution options
-sudo apt install aiops-agent
-# or
-docker run aiops-agent --enroll-token=<token>
+# on the monitored server, with the one-time token shown when you add the server
+docker run -d --pid=host -v /var/log:/var/log:ro aiops/remote-agent:dev \
+  --backend-url=http://<ai-sre-host>:4000 --loki-url=http://<ai-sre-host>:3100 \
+  --enroll-token=enroll_xxx
 ```
+
+Metrics from an additional server are scraped only once its `:9101` address is
+added to `infra/prometheus/prometheus.yml`; target discovery per enrolled
+server is not built (§9). Read [SECURITY_MODEL.md](SECURITY_MODEL.md) before
+exposing the backend or Loki beyond a trusted network.
 
 ### 5.1 Responsibilities
 
@@ -522,10 +528,17 @@ docker run aiops-agent --enroll-token=<token>
 
 ### 5.2 Enrollment & auth
 
-On install the agent is given a one-time enrollment token. It exchanges
-`client_id` + `client_secret` for a scoped JWT (rotate periodically; mTLS for
-the enterprise tier). Credentials are revocable from the backend, which kills
-the server's access immediately.
+On install the agent is given a one-time enrollment token. It exchanges it for
+durable `client_id` + `client_secret`, which mint a short-lived scoped JWT
+(refreshed every 12 h). Optional mTLS (`AGENT_MTLS_REQUIRED`) adds a client
+certificate check at the WebSocket upgrade.
+
+Credentials can be **rotated** (all credentials revoked, a new one-time token
+minted) or **revoked** from the backend (`POST /servers/:id/credentials/…`).
+Because a signed JWT outlives revocation, the backend re-checks the credential
+on every WebSocket upgrade, and closes the live socket on rotate/revoke. With
+Redis multi-instance routing, a socket held by a *different* backend instance
+is not closed until it reconnects (the reconnect is refused).
 
 ### 5.3 Hard safety boundary
 
@@ -547,16 +560,16 @@ protocol only carries structured action names + typed args:
 | **PostgreSQL** | Platform application data (owned by backend) |
 | **Prometheus** | Metrics store; scrapes Remote Agents |
 | **Loki** | Log aggregation from Remote Agents |
-| **Grafana** | Embedded visualization (MVP); replace with custom later |
-| **Redis** | Sessions, rate limiting, pub/sub for multi-instance command routing |
+| **Grafana** | Optional, off by default (`npm run grafana`); not used by the app |
+| **Redis** | Presence + pub/sub for multi-instance command routing (the backend runs without it) |
 
 All of the above plus the three services and the local Remote Agent are defined
-in the root `docker-compose.yml` (see Quick start). Prometheus/Loki/Grafana
-configs live in `infra/`.
+in the root `docker-compose.yml` (see [SELF_HOSTING.md](SELF_HOSTING.md)).
+Prometheus/Loki/Grafana configs live in `infra/`.
 
-Note: ClickHouse / MySQL / PostgreSQL appear as *tools*, not platform storage —
-they are the customer's own databases the Database agent queries (read-only) to
-answer business-metric questions.
+Note: a customer's PostgreSQL database appears as a *tool*, not platform
+storage — it is what the Database agent queries (read-only, through the
+backend) to answer business-metric questions. Other engines are not supported.
 
 ---
 
@@ -605,90 +618,129 @@ arguments (protected pids, temp-file roots, DNS-1123 names, Swarm-only scaling).
 
 ---
 
+### 7.5 Closed-loop verification
+
+"The command exited 0" and "the problem is gone" are different facts, so they
+are stored separately. `action_executions.status` records what the agent
+reported. `action_verifications` records what fresh telemetry says.
+
+1. Before dispatch, the backend reads CPU, memory, disk and agent liveness for
+   the server from Prometheus (tenant-scoped like every other query) and stores
+   the *before* snapshot. Failure to read it never blocks the action.
+2. If the agent reports success, a timer fires after `VERIFY_SETTLE_SECONDS`;
+   the backend takes the *after* snapshot. Pending verifications survive a
+   backend restart (they are resumed at startup).
+3. `computeVerdict` (pure, `backend/src/actions/verdict.ts`) compares the two.
+   A signal counts as abnormal at or above 70%; changes under 5 points are
+   noise.
+
+| Verdict | Meaning |
+|---|---|
+| `resolved` | Everything abnormal before is below 70% now. |
+| `improved` | Lower by 5+ points, but still abnormal. |
+| `unchanged` | Within noise. |
+| `worse` | An abnormal metric rose 5+ points, or a healthy one crossed 70%. |
+| `inconclusive` | Nothing was abnormal before, so telemetry cannot show it helped. |
+| `unavailable` | The server stopped reporting, or no metric could be read. Never counted as recovery. |
+| `not_run` | The action failed or could not be dispatched. Nothing is verified. |
+
+On a verified `resolved`, a linked open incident moves to `mitigated`, not
+`resolved`: closing an incident stays a human decision. On `not_run` the
+original evidence is kept and **no alternative action is taken** — a new
+proposal needs a new investigation and a new approval.
+
+Limits: the check is host-level. It cannot tell that a particular container or
+endpoint recovered, and a metric that was normal before can never be "fixed".
+The verdict is a measurement, not proof of causation: something else may have
+changed in the settle window.
+
+---
+
 ## 8. End-to-End Flows
 
 ### 8.1 Read-only investigation ("Why is nginx returning 502?")
 
-1. Frontend `POST /investigations` → backend creates run, calls Agent Engine
-   `POST /investigate`, opens SSE relay to the frontend.
-2. Planner routes to Log + Monitoring agents.
-3. Log agent queries Loki → upstream timeout in nginx log. Monitoring agent
-   queries Prometheus → `api-prod` container restarting.
-4. Root-cause agent correlates: nginx 502 ← upstream timeout ← container
-   restart loop.
-5. Engine streams the trace + summary; backend persists steps and returns the
-   diagnosis. No approval involved (all reads).
+1. Frontend `POST /investigations` → backend creates the run, calls the Agent
+   Engine `POST /investigate`, and relays its SSE stream to the frontend.
+2. Planner routes to Monitoring + Logs.
+3. Each query becomes an evidence item (E1, E2, …) with its scoped query and a
+   code-written observation. A failed or empty query is recorded as
+   unavailable.
+4. The Hypotheses node proposes competing explanations citing those ids; code
+   validates the citations and derives confidence.
+5. Root cause writes the cited diagnosis and a "Not measured" list. The backend
+   persists every step. No approval is involved — all reads.
 
 ### 8.2 Remediation with approval
 
 1. Investigation as above; Remediation agent proposes
    `restart_container(api-prod)` with confidence + rationale.
-2. Graph hits the approval **interrupt**; backend stores a `pending` proposal
-   and surfaces it in the Approval Panel.
+2. The graph ends at the proposal; the backend validates it (allowlisted
+   mutation, server in the org), stores it as `pending`, and surfaces it in the
+   Approval Panel.
 3. Engineer clicks Approve → backend checks the action policy, writes an audit
    record, and dispatches the command over the WebSocket to the Remote Agent.
 4. Agent executes the whitelisted action, streams the result back; backend
-   records `action_executions` and resumes/closes the investigation.
+   records `action_executions` and the proposal becomes `executed` or `failed`.
+   **Today that status reflects the agent's return value only.** Re-measuring
+   telemetry afterwards to confirm the problem is actually gone is not built
+   yet (§9).
 
 ---
 
-## 9. Phased Roadmap
+## 9. Status and roadmap
 
-Each phase lists deliverables per service so the three repos move in lockstep.
+What is built, what is partial, what is not. This is the honest list; nothing
+here is marked done unless it exists and has tests or a documented manual check.
 
-### Phase 1 — MVP (≈3 weeks)
+**Built**
 
-- **Backend:** auth, orgs/users, server registry + enrollment, WebSocket command
-  channel, `POST /investigations` + SSE relay, Prometheus/Loki proxy, audit
-  skeleton.
-- **Agent Engine:** LangGraph skeleton, Planner + Monitoring agent, provider
-  abstraction (one provider), `query_metrics`, streaming contract.
-- **Frontend:** login, dashboard, AI chat with live streaming, basic metrics via
-  embedded Grafana.
-- **Remote Agent:** enrollment, metrics exposure, log shipping, WebSocket
-  connect, read-only `get_processes` / `tail_logs`.
-- **Milestone:** ask "why is CPU high?" and get a streamed, evidence-backed
-  answer from a real connected server.
+- Auth, orgs, roles; server registry; enrollment, rotation and revocation of
+  agent credentials; optional mTLS on the agent channel.
+- Outbound WebSocket command channel with an allowlist-only Go agent; Redis
+  routing across backend instances (opt-in).
+- Investigation pipeline with evidence items, scored hypotheses, cited
+  diagnosis and "Not measured" limits (§3.6), streamed to the UI.
+- Incidents opened from investigations (severity derived from evidence), change
+  timeline ingestion (`POST /events`), read-only customer-PostgreSQL queries.
+- Remediation: validated proposals, approval panel, action policies by role,
+  opt-in `auto_approve` pre-approval, per-action execution history, audit log.
+- Kubernetes agent and manifest (`infra/k8s/agent.yaml`) — implemented, but
+  not exercised in CI.
+- Tenant-scoped PromQL/LogQL (proxy and engine), prompt-injection hygiene,
+  execution-time re-authorisation, per-action timeouts and output caps.
+- Closed-loop verification (§7.5): a CPU/memory/disk snapshot before each
+  approved action, a second one after a settle period (`VERIFY_SETTLE_SECONDS`,
+  default 45), and a recorded verdict. Covered by unit and integration tests;
+  not yet exercised against a real failing service.
 
-### Phase 2 — Diagnosis depth (≈2 weeks)
+**Partial**
 
-- Log-analysis agent + Root-cause correlation; incident creation from
-  investigations; incident center UI; deploy/event timeline ingestion.
-- Built: `logs` and `database` nodes behind planner routing, the
-  `platform_events` timeline read back into root-cause, incidents opened from
-  the stream (severity derived from the evidence, not the prose), incident
-  center + detail UI.
+- Dashboard health states come from the agent's last-seen status and the
+  capacity read-model; configurable thresholds and trend views are not built.
+- The planner is keyword-based and the monitoring queries are fixed; the model
+  does not yet choose which tools to call.
+- Metrics cover the host (CPU, memory, disk, network, load). Container-level
+  metrics and container logs are not collected, so crash loops of individual
+  containers cannot be diagnosed from telemetry yet.
 
-### Phase 3 — Safe remediation (≈2 weeks)
+**Not built**
 
-- Remediation agent + proposal schema; approval interrupt; approval panel; the
-  full dispatch → execute → audit path; whitelisted mutating actions on the
-  Remote Agent.
-- Built: `remediation` node emitting validated proposals, approval panel with
-  execution history, and the five mutating agent handlers (Docker, systemd,
-  temp files, signals) plus the Kubernetes pair.
-
-### Phase 4 — Teams & scale (≈2 weeks)
-
-- RBAC + action policies; multi-instance backend with Redis-routed command
-  channel; multi-server correlation; audit log UI.
-- Built: policy matrix UI, Redis presence + request/reply command routing,
-  `scope.server_ids` fan-out in the monitoring and log nodes, audit log UI.
-
-### Phase 5 — Advanced
-
-- Kubernetes support; opt-in auto-remediation (as pre-approval policy);
-  cost/capacity insights; mTLS enterprise enrollment.
-- Built: in-cluster agent + manifest, `auto_approve` policies, the capacity
-  read-model on the dashboard, and optional client-certificate enforcement on
-  the agent channel.
+- A structured incident timeline view that replays an investigation.
+- Per-server Prometheus target discovery (extra servers need a manual target).
+- Authenticated log ingestion: Loki accepts writes from anyone who can reach it
+  (see [SECURITY_MODEL.md](SECURITY_MODEL.md)).
+- A macOS or Windows agent: the collector reads `/proc`, so on a Mac the agent
+  describes Docker Desktop's Linux VM, not macOS.
+- Published packages or registry images; a one-command demo with injected
+  failures (see [DEMO.md](DEMO.md) for what exists).
 
 ---
 
 ## 10. Repository & Deployment Layout
 
-Three services → either a monorepo with three packages or three repos. A
-monorepo keeps the streaming/event contracts in sync; I'd start there.
+A monorepo keeps the streaming/event contracts in sync across the three services
+and the agent.
 
 ```text
 ai-sre/
@@ -696,28 +748,31 @@ ai-sre/
   agent-engine/      Python / LangGraph
   frontend/          React / Vite
   remote-agent/      Go daemon
-  infra/             docker-compose (dev), Prometheus + Loki + Grafana configs
+  infra/             Prometheus, Loki, optional Grafana, Kubernetes agent manifest
+  docs/              architecture, self-hosting, configuration, security, demo
   shared/            shared event/contract types (SSE event shapes, action enum)
 ```
 
-Dev: a single `docker-compose` brings up Postgres, Redis, Prometheus, Loki,
-Grafana, plus the three services and a sample Remote Agent against a throwaway
-target container.
+A single `docker compose up -d --build` brings up Postgres, Redis, Prometheus,
+Loki, the three services and a local Remote Agent. Grafana is opt-in.
 
 ---
 
-## 11. Key Decisions & Open Questions
+## 11. Key decisions & open questions
 
-Decisions made in this plan (flag if you want to revisit):
+Decisions:
 
-- **Express over NestJS** — per your choice. For a service this stateful, a
-  modular structure (§2.2) matters; NestJS would give it for free, but Express
-  is fine with discipline.
-- **React + Vite over Next** — it's an authed SPA; SSR adds little now.
-- **Go for the Remote Agent** — static binary, easy distribution, smallest
-  attack surface.
-- **Outbound WebSocket** command channel — no inbound ports on customer servers.
-- **Telemetry read direct, active writes via backend** — fast reads, safe writes.
+- **Express over NestJS** — for a service this stateful the modular structure in
+  §2.2 matters; Express is fine with discipline.
+- **React + Vite over Next** — an authenticated SPA gains little from SSR.
+- **Go for the Remote Agent** — static binary, easy distribution, small attack
+  surface.
+- **Outbound WebSocket** command channel — no inbound ports on monitored
+  servers.
+- **Telemetry read directly, active actions via the backend** — fast reads,
+  safe and auditable writes.
+- **Code, not the model, writes observations and scores confidence** — so the
+  parts a reader must trust cannot be hallucinated.
 
 Open questions, and how they were answered in the build:
 
@@ -737,8 +792,10 @@ Open questions, and how they were answered in the build:
 
 Still open:
 
-- Query scoping in the metrics proxy is naive string injection. Before
-  production, parse the PromQL/LogQL instead.
 - `scale_service` covers Swarm only; plain compose has no replica count to set.
 - Invites create a membership for an already-registered user; there is no email
   flow yet.
+- Loki and Prometheus are unauthenticated; ingest is not bound to an agent
+  identity (§9, SECURITY_MODEL.md).
+- The backend's rate limiter is in-process; it is not shared across instances.
+- The model-driven planner (§9). Verification covers host CPU, memory and disk only; it cannot confirm that a specific container or endpoint recovered.
