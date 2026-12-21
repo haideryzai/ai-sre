@@ -23,7 +23,7 @@ export default function Layout() {
             AI
           </div>
           <div>
-            <div className="text-[15px] font-semibold tracking-tight">SRE Copilot</div>
+            <div className="text-[15px] font-semibold tracking-tight">ai-sre</div>
             <div className="text-xs text-ink/40 capitalize">{org?.role ?? '—'}</div>
           </div>
         </div>

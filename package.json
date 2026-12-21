@@ -2,7 +2,7 @@
   "name": "aiops-copilot",
   "private": true,
   "version": "0.1.0",
-  "description": "AI SRE/DevOps Copilot — monorepo root",
+  "description": "ai-sre — AI SRE/DevOps copilot, monorepo root",
   "workspaces": [
     "shared",
     "backend",

@@ -15,7 +15,7 @@ from .sse import format_sse
 logging.basicConfig(level=settings.log_level.upper())
 log = logging.getLogger("agent-engine")
 
-app = FastAPI(title="AIOps Agent Engine", version="0.1.0")
+app = FastAPI(title="ai-sre Agent Engine", version="0.1.0")
 
 
 @app.get("/health")

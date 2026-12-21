@@ -35,7 +35,7 @@ export default function Login() {
         className="w-full max-w-sm rounded-xl border border-ink/10 bg-surface p-6 space-y-4"
       >
         <div>
-          <h1 className="text-lg font-semibold">AI SRE Copilot</h1>
+          <h1 className="text-lg font-semibold">ai-sre</h1>
           <p className="text-sm text-ink/40">
             {mode === 'login' ? 'Sign in to your org' : 'Create an org'}
           </p>

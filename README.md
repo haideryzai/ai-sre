@@ -1,4 +1,4 @@
-# AI SRE/DevOps Copilot — Engineering Plan
+# ai-sre — AI SRE/DevOps Copilot
 
 A production-grade platform where users connect servers and ask operational
 questions in natural language ("Why is nginx returning 502?", "Show all
@@ -653,7 +653,7 @@ Three services → either a monorepo with three packages or three repos. A
 monorepo keeps the streaming/event contracts in sync; I'd start there.
 
 ```text
-aiops-copilot/
+ai-sre/
   backend/           Node / Express / PG
   agent-engine/      Python / LangGraph
   frontend/          React / Vite
