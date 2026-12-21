@@ -9,7 +9,7 @@ from ..contracts import is_mutating
 
 class MutatingActionError(Exception):
     """Raised if the engine attempts to dispatch a mutating action directly.
-    Mutating actions are only representable as proposals (README §3.3)."""
+    Mutating actions are only representable as proposals (docs/ARCHITECTURE.md §3.3)."""
 
 
 async def dispatch_tool(org_id: str, server_id: str, tool: str, args: dict[str, Any]) -> dict[str, Any]:

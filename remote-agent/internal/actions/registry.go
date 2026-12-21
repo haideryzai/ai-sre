@@ -1,4 +1,4 @@
-// Package actions implements the agent's fixed action allowlist (README §5.3).
+// Package actions implements the agent's fixed action allowlist (docs/ARCHITECTURE.md §5.3).
 //
 // The protocol carries structured action names and typed args only. There is no
 // "run arbitrary shell" handler and no way to register one at runtime: an

@@ -22,7 +22,7 @@ const schema = z.object({
   PROMETHEUS_URL: z.string().url().default('http://localhost:9090'),
   LOKI_URL: z.string().url().default('http://localhost:3100'),
 
-  // Enterprise enrollment (README §5.2): terminate TLS here and require a
+  // Enterprise enrollment (docs/ARCHITECTURE.md §5.2): terminate TLS here and require a
   // client certificate from Remote Agents. All three must be set to enable it;
   // without them the server is plain HTTP and agents authenticate with the
   // scoped JWT alone.

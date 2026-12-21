@@ -21,7 +21,7 @@ interface PendingCommand {
  *
  * With REDIS_URL set, the gateway also joins a cluster-wide command bus: an
  * instance that does not hold a server's socket looks up the instance that
- * does and routes the command there (README §2.5). Without it, the gateway is
+ * does and routes the command there (docs/ARCHITECTURE.md §2.5). Without it, the gateway is
  * single-instance and every dispatch must find a local socket.
  */
 class AgentGateway {

@@ -5,7 +5,7 @@ import { writeAudit } from '../audit/service.js';
 import { logger } from '../config/logger.js';
 
 /**
- * Customer database access for the Database agent (README §3.3, open question
+ * Customer database access for the Database agent (docs/ARCHITECTURE.md §3.3, open question
  * §11.3). The credentials live here, in the backend, never in the Agent Engine:
  * the engine asks the backend to run a query the same way it asks it to run a
  * command. Three guardrails, all enforced in code:

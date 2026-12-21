@@ -214,7 +214,7 @@ const MUTATING_ACTIONS = [
 const POLICY_ROLES: Role[] = ['admin', 'engineer', 'viewer'];
 
 /**
- * The action policy matrix (README §7.2), plus the pre-approval column that
+ * The action policy matrix (docs/ARCHITECTURE.md §7.2), plus the pre-approval column that
  * turns an allowed action into auto-remediation (§7.4). Owner is omitted on
  * purpose: it is unrestricted within its own org, so a row for it would be a
  * control that does nothing.

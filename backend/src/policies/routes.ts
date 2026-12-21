@@ -27,7 +27,7 @@ const putSchema = z.object({
       role: z.enum(['owner', 'admin', 'engineer', 'viewer']),
       action: z.string().min(1),
       allow: z.boolean(),
-      // Opt-in pre-approval; ignored unless allow is true (README §7.4).
+      // Opt-in pre-approval; ignored unless allow is true (docs/ARCHITECTURE.md §7.4).
       auto_approve: z.boolean().optional(),
     }),
   ),

@@ -1,5 +1,5 @@
 // Package logship follows the operator-configured log files and pushes new
-// lines to Loki (README §5.1). Shipping is best-effort: a Loki outage must
+// lines to Loki (docs/ARCHITECTURE.md §5.1). Shipping is best-effort: a Loki outage must
 // never take down the command channel, so failures are logged and dropped.
 package logship
 

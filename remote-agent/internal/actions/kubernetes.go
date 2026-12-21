@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// Kubernetes support (README §9, phase 5). The agent runs in-cluster and uses
+// Kubernetes support (docs/ARCHITECTURE.md §9, phase 5). The agent runs in-cluster and uses
 // its own ServiceAccount — there is no kubeconfig to distribute and no cluster
 // credential held anywhere else. What the agent can do is therefore bounded by
 // RBAC on that ServiceAccount as well as by this allowlist, which is the point:

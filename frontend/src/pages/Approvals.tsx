@@ -6,7 +6,7 @@ import { Badge, Button, Card, Empty, ErrorNote, List, Page, timeAgo } from '../c
 import type { Execution, Proposal } from '../types';
 
 /**
- * The approval panel (README §4.1). Nothing on a monitored server changes
+ * The approval panel (docs/ARCHITECTURE.md §4.1). Nothing on a monitored server changes
  * except through a click here or an explicit pre-approval policy — so the
  * screen leads with the rationale and the confidence, not with the buttons.
  */

@@ -8,7 +8,7 @@ from .scope import ScopeError, scope_promql
 
 
 async def query_metrics(server_id: str, promql: str, window: str = "5m") -> dict[str, Any]:
-    """Read-only Prometheus instant query (README §3.3). No approval needed.
+    """Read-only Prometheus instant query (docs/ARCHITECTURE.md §3.3). No approval needed.
     Every selector is scoped to the server; a query that cannot be scoped is
     refused rather than run. The query actually executed is returned so it can
     be cited as evidence."""

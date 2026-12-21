@@ -2,7 +2,7 @@ import { db } from '../config/db.js';
 import type { Role } from '@aiops/shared';
 
 /**
- * Action policy evaluation (README §7.2). A per-org matrix gates remediation by
+ * Action policy evaluation (docs/ARCHITECTURE.md §7.2). A per-org matrix gates remediation by
  * role + action. Default deny: if no explicit allow row exists, the action is
  * denied. `shell` and anything not on the agent allowlist is never representable
  * regardless of policy.
@@ -20,7 +20,7 @@ export async function isActionAllowed(orgId: string, role: Role, action: string)
 }
 
 /**
- * Pre-approval lookup for auto-remediation (README §7.4). A row that both
+ * Pre-approval lookup for auto-remediation (docs/ARCHITECTURE.md §7.4). A row that both
  * allows the action and marks it auto_approve lets the backend execute without
  * waiting for a click. The role on the row is recorded in the audit entry so
  * it is always visible which policy authorized the run.

@@ -1,5 +1,5 @@
 // Package channel holds the outbound WebSocket command channel to the backend
-// (README §5.1). The connection is always agent -> backend, so a monitored
+// (docs/ARCHITECTURE.md §5.1). The connection is always agent -> backend, so a monitored
 // server never needs an inbound port.
 package channel
 

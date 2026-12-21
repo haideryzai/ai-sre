@@ -119,7 +119,7 @@ export interface PlatformEventsTable {
   created_at: Generated<Timestamp>;
 }
 
-/** Read-only credentials for a customer's own database (README §3.3). */
+/** Read-only credentials for a customer's own database (docs/ARCHITECTURE.md §3.3). */
 export interface DbConnectionsTable {
   id: Generated<string>;
   org_id: string;
@@ -159,7 +159,7 @@ export interface ActionPoliciesTable {
   role: Role;
   action: string;
   allow: boolean;
-  // Pre-approval (README §7.4): an allowed action may execute without a human
+  // Pre-approval (docs/ARCHITECTURE.md §7.4): an allowed action may execute without a human
   // click. Still proposed, still policy-checked, still audited.
   auto_approve: ColumnType<boolean, boolean | undefined, boolean>;
   created_at: Generated<Timestamp>;

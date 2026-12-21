@@ -3,7 +3,7 @@ import { writeAudit } from '../audit/service.js';
 import type { EventKind } from '@aiops/shared';
 
 /**
- * The deploy / config-change / scale timeline (README §9, phase 2). CI pipelines
+ * The deploy / config-change / scale timeline (docs/ARCHITECTURE.md §9, phase 2). CI pipelines
  * POST here; the Root-cause agent reads it back to correlate "what changed"
  * against the metric and log evidence.
  */

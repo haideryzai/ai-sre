@@ -6,7 +6,7 @@ import { Card, ErrorNote, Page, inputClass } from '../components/ui';
 import type { LokiResponse, PromResponse, Server } from '../types';
 
 /**
- * Metrics explorer (README §4.1). Charts come from the backend's scoped PromQL
+ * Metrics explorer (docs/ARCHITECTURE.md §4.1). Charts come from the backend's scoped PromQL
  * proxy, which injects the server label — the query box cannot read another
  * tenant's series even if someone writes a selector that tries to.
  */

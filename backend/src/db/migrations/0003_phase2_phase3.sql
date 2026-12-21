@@ -5,7 +5,7 @@
 -- 2. db_connections   — read-only credentials for a customer's own databases,
 --    queried by the Database agent. Stored here, never in the Agent Engine:
 --    the backend stays the only holder of customer credentials.
--- 3. action_policies.auto_approve — opt-in auto-remediation (README §7.4). It
+-- 3. action_policies.auto_approve — opt-in auto-remediation (docs/ARCHITECTURE.md §7.4). It
 --    is a pre-approval policy, not a bypass: the proposal, the policy check and
 --    the audit trail all still happen.
 -- 4. incidents severity/status are constrained to the shared enums.

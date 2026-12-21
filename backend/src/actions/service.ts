@@ -71,7 +71,7 @@ type Approver =
   | { kind: 'policy'; policyId: string };
 
 /**
- * The execution guarantee (README §7.4): a mutating action only reaches a server
+ * The execution guarantee (docs/ARCHITECTURE.md §7.4): a mutating action only reaches a server
  * after (a) a stored proposal, (b) a passing policy check, and (c) an explicit
  * human approval recorded in the audit log.
  */
@@ -86,7 +86,7 @@ export async function approve(auth: AuthContext, id: string) {
 }
 
 /**
- * Opt-in auto-remediation (README §7.4). This is a pre-approval policy, not a
+ * Opt-in auto-remediation (docs/ARCHITECTURE.md §7.4). This is a pre-approval policy, not a
  * bypass: the proposal is stored first, the policy is still evaluated, the
  * execution is still dispatched through this one path, and the audit log
  * records that a policy — not a person — authorized it.

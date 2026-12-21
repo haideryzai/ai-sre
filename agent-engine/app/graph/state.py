@@ -10,7 +10,7 @@ class GraphState(TypedDict, total=False):
     question: str
     scope: dict[str, Any]
     route: list[str]
-    # Servers in scope. One question can span several machines (README §9,
+    # Servers in scope. One question can span several machines (docs/ARCHITECTURE.md §9,
     # phase 4: multi-server correlation); a single server_id scope is just the
     # one-element case.
     servers: list[str]

@@ -20,7 +20,7 @@ def _after_logs(state: GraphState) -> str:
 
 
 def build_graph():
-    """The investigation graph (README §3.2).
+    """The investigation graph (docs/ARCHITECTURE.md §3.2).
 
         planner -> monitoring -> [logs] -> [database] -> hypotheses -> root_cause -> remediation
 
@@ -30,7 +30,7 @@ def build_graph():
 
     Remediation emits a proposal and stops. The approval gate is deliberately
     *not* a graph interrupt: the backend stores the proposal, checks the action
-    policy and dispatches after a human approves (README §11, open question 2).
+    policy and dispatches after a human approves (docs/ARCHITECTURE.md §11, open question 2).
     That keeps the engine stateless and means a restart cannot strand a run
     half-way through an approval."""
     g = StateGraph(GraphState)

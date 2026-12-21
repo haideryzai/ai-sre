@@ -18,7 +18,7 @@ async def query_logs(
     window: str = "1h",
     limit: int = 200,
 ) -> dict[str, Any]:
-    """Read-only Loki range query (README §3.3). No approval needed.
+    """Read-only Loki range query (docs/ARCHITECTURE.md §3.3). No approval needed.
 
     Returns the matched lines flattened into a chronological list, which is what
     the root-cause agent can actually reason over — the raw stream-of-streams

@@ -58,7 +58,7 @@ def _servers(state: GraphState) -> list[str]:
 
 
 async def planner(state: GraphState) -> dict[str, Any]:
-    """Classify the question and choose a route + scope (README §3.2)."""
+    """Classify the question and choose a route + scope (docs/ARCHITECTURE.md §3.2)."""
     writer = get_stream_writer()
     writer(sse("step", {"node": "planner", "status": "running"}))
 
@@ -112,7 +112,7 @@ async def monitoring(state: GraphState) -> dict[str, Any]:
 
 async def logs(state: GraphState) -> dict[str, Any]:
     """Log-analysis agent: pull error-shaped lines from Loki and collapse them
-    into counted patterns with a time range (README §3.2)."""
+    into counted patterns with a time range (docs/ARCHITECTURE.md §3.2)."""
     writer = get_stream_writer()
     writer(sse("step", {"node": "logs", "status": "running"}))
     servers = state.get("servers") or [_server_id(state)]
@@ -158,7 +158,7 @@ DB_SYSTEM = (
 
 async def database(state: GraphState) -> dict[str, Any]:
     """Database agent: answer business-metric questions from the customer's own
-    database, read-only, through the backend (README §3.2)."""
+    database, read-only, through the backend (docs/ARCHITECTURE.md §3.2)."""
     writer = get_stream_writer()
     writer(sse("step", {"node": "database", "status": "running"}))
     org_id = state["org_id"]
@@ -394,7 +394,7 @@ REMEDIATION_SYSTEM = (
 
 
 async def remediation(state: GraphState) -> dict[str, Any]:
-    """Propose a fix — never execute one (README §3.2, §7.4).
+    """Propose a fix — never execute one (docs/ARCHITECTURE.md §3.2, §7.4).
 
     The approval gate lives in the backend, not here: the backend stores the
     proposal as `pending`, evaluates the action policy, and dispatches only

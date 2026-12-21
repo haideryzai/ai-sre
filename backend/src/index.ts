@@ -12,7 +12,7 @@ const app = createApp();
 /**
  * Plain HTTP by default. With the TLS trio configured, the backend terminates
  * TLS itself and asks connecting clients for a certificate — that is what makes
- * mTLS enrollment possible for Remote Agents (README §5.2). `rejectUnauthorized`
+ * mTLS enrollment possible for Remote Agents (docs/ARCHITECTURE.md §5.2). `rejectUnauthorized`
  * stays false on purpose: the frontend and the Agent Engine reach the same
  * listener without client certs, so the certificate is *verified* here and
  * *required* per-route by the agent gateway.

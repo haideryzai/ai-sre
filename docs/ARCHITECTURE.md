@@ -1,78 +1,41 @@
-# ai-sre — AI SRE/DevOps Copilot
+# ai-sre — Architecture
 
-A production-grade platform where users connect servers and ask operational
-questions in natural language ("Why is nginx returning 502?", "Show all
-unhealthy containers", "Why did revenue drop yesterday?"). An AI layer
-investigates autonomously across metrics, logs, and events, explains root
-cause, proposes fixes, and executes **only approved** remediations through a
-secure, audited command channel.
+How ai-sre is put together, why, and what is and is not built today. For setup
+see [SELF_HOSTING.md](SELF_HOSTING.md); for the threat model see
+[SECURITY_MODEL.md](SECURITY_MODEL.md); for variables see
+[CONFIGURATION.md](CONFIGURATION.md). Section numbers are stable: source
+comments cite them (`docs/ARCHITECTURE.md §7.4`).
 
-The product is not a chatbot wrapped around metrics — it is an investigator. The
-differentiator over Datadog / New Relic / Dynatrace is the agentic layer that
-correlates evidence and acts, gated by human approval and a whitelisted action
-set.
+ai-sre is a self-hosted AI SRE: ask a question about your servers in plain
+language and an agent investigates real telemetry, shows the evidence it used,
+ranks competing explanations, and — only with explicit human approval —
+executes a fixed allowlist of remediations.
 
----
+Two properties shape everything below:
 
-## Quick start (self-hosted)
-
-Clone this repo **on the server you want to watch** and start the stack:
-
-```bash
-cp .env.example .env      # optional: change ports and secrets
-docker compose up -d --build
-```
-
-Open `http://<server-host>:5173` and register the first user. That sign-up
-creates the organization; the agent bundled in the compose file then registers
-itself as the local server and starts reporting — no enrollment token, no
-manual setup. Metrics and logs from this host land in the same stack
-(Prometheus `:9090`, Loki `:3100`). Grafana is optional and off by default:
-`npm run grafana` starts it on `:3001`. It has anonymous read access to every
-server's telemetry and bypasses the app's per-tenant query scoping, so use it
-only on a single-tenant box.
-
-Everything runs on one box by default. **Watching more servers is the same
-product, not a different one:** create the server in the app, then run the agent
-image on that machine with the one-time token it prints:
-
-```bash
-docker run -d --pid=host -v /var/log:/var/log:ro \
-  aiops/remote-agent:dev \
-  --backend-url=http://<this-server>:4000 --loki-url=http://<this-server>:3100 \
-  --enroll-token=enroll_xxx
-```
-
-Useful commands:
-
-| command | what it does |
-|---|---|
-| `npm run up` | `docker compose up -d --build` |
-| `npm run down` | stop the stack |
-| `npm run logs` | tail backend + engine + frontend |
-| `npm run infra:up` | Postgres/Redis/telemetry only, for running services from source |
-
-The LLM provider defaults to `mock`, which streams a canned investigation and
-still queries real Prometheus. Set `LLM_PROVIDER=anthropic` and
-`ANTHROPIC_API_KEY` in `.env` for real reasoning.
+1. **Evidence before explanation.** Every observation is recorded by code with
+   the query that produced it; the model may cite evidence but not author it,
+   and anything it could not measure is reported as not measured (§3.6).
+2. **The backend is the only authority.** The model can propose; the backend
+   validates, authorises, audits and dispatches (§7.4).
 
 ---
 
 ## 0. Terminology (read this first)
 
-The original vision used the word "agent" for two distinct things. This plan
-keeps them strictly separate:
+The word "agent" would otherwise mean two different things. This document keeps
+them strictly separate:
 
 | Term | What it is | Language | Where it runs |
 |------|-----------|----------|---------------|
 | **Backend** | API gateway, auth, RBAC, policy, audit, command dispatch, DB owner | Node / Express / PostgreSQL | Platform infra |
 | **Agent Engine** | The AI reasoning service — multi-agent LangGraph workflow | Python | Platform infra |
 | **Frontend** | Web UI | React | Browser |
-| **Remote Agent** | A small daemon installed on each *monitored* server | Go (recommended) | Customer servers |
+| **Remote Agent** | A small daemon installed on each *monitored* server | Go | Monitored servers |
 
 The **three core services** are Backend, Agent Engine, Frontend. The **Remote
-Agent** is a separately distributed binary, not one of the three, but it's
-planned here in full because the security model depends on it.
+Agent** is a separate binary (built from `remote-agent/`); the security model
+depends on it, so it is documented in full in §5.
 
 ---
 
@@ -104,7 +67,7 @@ planned here in full because the security model depends on it.
                  │  • Planner / Router   │    │
                  │  • Monitoring agent   │    │
                  │  • Log-analysis agent │    │
-                 │  • Root-cause agent   │    │
+                 │  • Hypotheses / RCA   │    │
                  │  • Remediation agent  │    │
                  └───┬──────────────┬────┘    │
        read-only     │              │ active  │
@@ -122,9 +85,13 @@ planned here in full because the security model depends on it.
 ### The two data paths (this is the core design idea)
 
 1. **Passive telemetry (read-only, continuous).**
-   Remote agents expose metrics (node + container) that Prometheus scrapes, and
-   ship logs to Loki. The Agent Engine reads telemetry by querying Prometheus
-   (PromQL) and Loki (LogQL) directly. No approval needed — it's all read-only.
+   Remote agents expose node metrics (CPU, memory, disk, network, load) that
+   Prometheus scrapes, and ship configured log files to Loki. The Agent Engine
+   reads telemetry by querying Prometheus (PromQL) and Loki (LogQL) directly. No
+   approval needed — it's all read-only — and every query is rewritten to carry
+   `server_id="<id>"` before it runs (`agent-engine/app/tools/scope.py`; the
+   backend proxy uses the same rules in `backend/src/metrics/scope.ts`).
+   Container-level metrics are not collected today (§9).
 
 2. **Active commands (on-demand & remediation).**
    Anything that runs a command on a server — a targeted diagnostic, or a
@@ -156,9 +123,9 @@ decision, and every audit record lives here.
 - Immutable audit log
 - Metrics/logs proxy (scoped PromQL/LogQL on behalf of the frontend)
 
-### 2.2 Suggested module structure
+### 2.2 Module structure
 
-Express is the chosen framework. Keep it modular so it doesn't rot:
+Express, kept modular so a stateful service doesn't rot:
 
 ```text
 backend/
@@ -193,8 +160,10 @@ memberships        (id, org_id, user_id, role)             -- role: owner|admin|
 servers            (id, org_id, name, hostname, status, last_seen_at, labels jsonb)
 agent_credentials  (id, server_id, client_id, secret_hash, revoked_at)
 investigations     (id, org_id, user_id, question, scope jsonb, status, summary, created_at)
-investigation_steps(id, investigation_id, type, content jsonb, created_at)  -- streamed reasoning trace
-tool_calls         (id, investigation_id, tool, args jsonb, result jsonb, ms, created_at)
+investigation_steps(id, investigation_id, type, content jsonb, created_at)  -- streamed trace: step,
+                           -- tool_call, tool_result, evidence, hypotheses, incident, proposal
+tool_calls         (...)  -- created by migration 0001 but not written to yet; tool activity
+                           -- is persisted as investigation_steps (types tool_call / tool_result)
 incidents          (id, org_id, title, severity, status, root_cause, investigation_id, created_at)
 remediation_proposals
                    (id, org_id, investigation_id, action, target jsonb,
@@ -202,7 +171,10 @@ remediation_proposals
 action_executions  (id, proposal_id, executed_by, server_id, result jsonb, status, started_at, finished_at)
 action_policies    (id, org_id, role, action, allow boolean)
 audit_logs         (id, org_id, actor_type, actor_id, action, target jsonb, metadata jsonb, created_at)  -- append-only
-api_keys           (id, org_id, name, key_hash, scopes, created_at, revoked_at)
+api_keys           (id, org_id, name, key_hash, scopes, created_at, revoked_at)  -- reserved; no API yet
+platform_events    (id, org_id, server_id, kind, summary, created_at ...)  -- deploy/config/scale timeline
+db_connections     (id, org_id, name, engine, dsn, revoked_at ...)         -- customer DBs; dsn never returned
+refresh_tokens     (id, user_id, token_hash, expires_at, revoked_at)
 ```
 
 Multi-tenancy: every tenant-scoped table carries `org_id`, and every query is
@@ -223,6 +195,8 @@ POST   /orgs/:id/invites
 POST   /servers                         -> returns one-time enrollment token
 GET    /servers
 GET    /servers/:id
+POST   /servers/:id/credentials/rotate  -> revoke all credentials, mint a new one-time enrollment token
+POST   /servers/:id/credentials/revoke  -> revoke all credentials; the live socket is closed
 POST   /agents/enroll                    -> agent exchanges client_id/secret for JWT
 WS     /agents/connect                   -> persistent command channel (agent -> backend)
 
@@ -271,7 +245,8 @@ GET    /servers/:id/logs?query=<LogQL>
 GET    /audit
 
 # Internal (Agent Engine only, service-auth, not internet-exposed)
-POST   /internal/tools/dispatch          -> { server_id, tool, args } -> result
+POST   /internal/tools/dispatch          -> { org_id, server_id, tool, args } -> result
+                                           (read-only tools only; server must belong to org_id)
 POST   /internal/investigations/:id/steps
 GET    /internal/events                  -> change timeline for correlation
 GET    /internal/db/connections          -> customer DBs (names only)
@@ -307,10 +282,13 @@ for the target servers; it asks the backend to act.
 
 ### 3.1 Why LangGraph
 
-- Stateful graphs with explicit nodes/edges for a multi-step investigation
-- First-class human-in-the-loop **interrupt** for the approval gate
-- Clean multi-agent composition (sub-agents as nodes)
-- Streaming of node transitions and tokens
+- Explicit nodes and edges for a multi-step investigation, so the route is
+  inspectable rather than an opaque agent loop
+- Clean composition of specialised nodes (monitoring, logs, database, …)
+- Streaming of node transitions and tokens (`stream_mode="custom"`)
+
+LangGraph's human-in-the-loop *interrupt* is deliberately **not** used: the
+approval gate lives in the backend (§3.2, §7.4).
 
 ### 3.2 Graph design
 
@@ -318,57 +296,55 @@ for the target servers; it asks the backend to act.
         ┌──────────┐
         │  Planner  │  classify the question, pick a route, set scope
         └────┬─────┘
-             │
-   ┌─────────┼──────────┬───────────────┐
-   ▼         ▼          ▼               ▼
-Monitoring  Log        Database        (route depends on
- agent      agent       agent           question type)
-   │         │          │
-   └─────────┴──────────┘
              ▼
-       ┌───────────┐
-       │ Root cause │  correlate metrics + logs + events/deploys
-       └─────┬─────┘
+        ┌──────────┐
+        │ Monitoring │  CPU / memory / disk from Prometheus (always runs)
+        └────┬─────┘
              ▼
-       ┌────────────┐
-       │ Remediation │  propose action (no execution)
-       └─────┬──────┘
+        [ Logs ]  →  [ Database ]       only when the question calls for them
              ▼
-       ┌──────────────────┐
-       │  APPROVAL (interrupt) │  graph pauses; backend holds proposal
-       └─────┬────────────┘
+        ┌────────────┐
+        │ Hypotheses  │  read the change timeline, propose competing
+        └────┬───────┘  explanations, validate + score them with code
              ▼
-       ┌───────────┐
-       │ Execution  │  resumes only after human approve -> dispatch via backend
-       └───────────┘
+        ┌────────────┐
+        │ Root cause  │  write the diagnosis from the evidence and scored
+        └────┬───────┘  hypotheses; open an incident if warranted
+             ▼
+        ┌────────────┐
+        │ Remediation │  propose one allowlisted action (never executes)
+        └────────────┘
 ```
 
-- **Planner / Router** decides which sub-agents to engage and the scope
-  (which servers, what time window).
-- **Monitoring agent** queries Prometheus (CPU, memory, disk, network,
-  container health), finds offenders.
-- **Log-analysis agent** queries Loki (nginx, docker, systemd, app logs),
-  greps errors, correlates timestamps.
-- **Database agent** runs read-only queries against a customer's own DBs
-  (ClickHouse/MySQL/PostgreSQL) for "why did revenue drop" style questions.
-- **Root-cause agent** consumes the gathered evidence + deploy/event timeline
-  and produces a correlated diagnosis.
-- **Remediation agent** emits a structured proposal — never executes:
+- **Planner** routes by keyword today (logs for "error/502/crash…", database
+  for business words). It is not LLM-driven; a model-driven planner that picks
+  tools per question is planned (§9).
+- **Monitoring** runs a fixed set of saturation queries per server in scope.
+- **Logs** reads error-shaped lines from Loki and collapses them into counted
+  patterns.
+- **Database** runs one model-written, read-only `SELECT` against the org's
+  registered PostgreSQL database, through the backend (§11.3). Only PostgreSQL
+  is implemented.
+- **Hypotheses** and **Root cause** are described in §3.6.
+- **Remediation** emits a structured proposal — never executes:
 
 ```json
 {
   "action": "restart_container",
-  "target": { "server_id": "srv_123", "container": "api-prod" },
-  "confidence": 0.91,
-  "rationale": "OOM kills at 14:03 correlate with deploy at 14:01"
+  "target": { "server_id": "<uuid>", "container": "api-prod" },
+  "confidence": 0.62,
+  "rationale": "..."
 }
 ```
 
-- **Approval gate.** Decided in favour of the simpler operating model (open
-  question §11.2): the remediation node emits the proposal and the graph ends.
-  The backend stores it as `pending`, evaluates the action policy, and
-  dispatches on approval — it does not resume the graph. The engine therefore
-  holds no run state, and a restart cannot strand an investigation mid-approval.
+  The engine overwrites `target.server_id` with the server it investigated, and
+  the backend independently checks that the action is an allowlisted mutation
+  and that the server belongs to the org before storing it (§7.4).
+
+- **Approval gate.** The remediation node emits the proposal and the graph
+  ends. The backend stores it as `pending`, evaluates the action policy, and
+  dispatches on approval. The engine holds no run state, so a restart cannot
+  strand an investigation mid-approval.
 
 ### 3.3 Tools
 
@@ -378,7 +354,7 @@ Two classes, matching the two data paths in §1:
 # Read-only telemetry — Agent Engine queries directly, no approval
 query_metrics(server_id, promql, window)      # Prometheus
 query_logs(server_id, logql, window)          # Loki
-query_database(connection_id, sql)            # customer DB, read-only role
+query_database(connection_id, sql)            # customer PostgreSQL, via the backend (read-only)
 
 # Active — routed through backend /internal/tools/dispatch
 get_processes(server_id)                       # safe, on-demand (read)
@@ -394,22 +370,35 @@ Kubernetes adds `k8s_get_pods` (read), `k8s_rollout_restart` and
 `k8s_scale_deployment` (mutating), served by an in-cluster agent using its own
 ServiceAccount — see `infra/k8s/agent.yaml`.
 
+`query_metrics` / `query_logs` refuse any query they cannot scope to the one
+server being investigated (a query that names `server_id`, `org_id` or
+`__name__` is rejected, not rewritten).
+
 Read tools may auto-run. Mutating tools can **only** be expressed as proposals;
 the engine has no code path that executes them without going through the
 backend approval flow. This is enforced structurally, not by prompt.
 
 ### 3.4 LLM provider abstraction
 
-Abstract behind one interface so OpenAI / Anthropic / Gemini are swappable per
-org or per environment:
+One small interface (`agent-engine/app/providers/base.py`):
 
 ```python
 class LLMProvider(Protocol):
-    def chat(self, messages, tools, stream) -> Iterator[Event]: ...
+    def stream(self, system: str, prompt: str) -> AsyncIterator[str]: ...
+    async def complete(self, system: str, prompt: str) -> str: ...
 ```
 
-Keep model choice and keys in config; never hardcode a provider into graph
-logic.
+Implementations: `anthropic`, `openai`, and `mock`. The provider and model come
+from `LLM_PROVIDER` / `LLM_MODEL`; no graph logic names a provider. If the
+selected provider has no API key the engine **falls back to the mock provider**
+(it still queries real Prometheus, but the prose is canned) so a fresh install
+boots — the Settings page and the engine log both say when this is happening.
+
+Everything that originates on a monitored host (log lines, process names, event
+text, database rows) is wrapped in a delimiter with a per-call random id and
+the system prompts instruct the model to treat it as data
+(`agent-engine/app/graph/untrusted.py`). This is a mitigation, not a boundary:
+the controls that matter are in the backend (§7).
 
 ### 3.5 Streaming contract
 
@@ -418,28 +407,77 @@ The engine exposes `POST /investigate` returning an SSE stream of typed events:
 ```text
 event: step      data: {"node":"monitoring","status":"running"}
 event: tool_call data: {"tool":"query_metrics","args":{...}}
-event: token     data: {"text":"CPU is pegged at 93% ..."}
+event: tool_result data: {"tool":"query_metrics","ms":7,"ok":true}
+event: evidence  data: {"id":"E3","source":"prometheus","query":"…","observation":"…","signal":"normal", ...}
+event: hypotheses data: {"hypotheses":[{"id":"H1","statement":"…","confidence":{"label":"medium",…}}],"limitations":[…]}
+event: token     data: {"text":"Disk space is healthy [E3] ..."}
+event: incident  data: {"title":"…","severity":"major"}
 event: proposal  data: {"action":"restart_container", ...}
 event: done      data: {"summary":"..."}
 ```
 
+The authoritative types are in `shared/src/index.ts` (mirrored in
+`frontend/src/types.ts` and `agent-engine/app/contracts.py`).
+
 The backend relays these to the frontend over its own SSE endpoint and persists
 them as `investigation_steps`.
+
+### 3.6 Evidence and hypotheses
+
+This is what separates an investigation from a chatbot.
+
+**Evidence.** Every tool result becomes an item (`agent-engine/app/evidence.py`):
+
+| field | meaning |
+| --- | --- |
+| `id` | `E1`, `E2`, … stable within the investigation |
+| `source` | `prometheus`, `loki`, `timeline`, `database` |
+| `server_id`, `service` | what it describes |
+| `time_range` | the instant (`at`) or window it covers |
+| `query` | the exact scoped query / reference used |
+| `observation` | one sentence **written by code** from the data |
+| `signal` | `elevated` (≥ warning threshold), `normal`, `info`, or `unavailable` |
+| `limitations` | what this evidence cannot tell you |
+
+If a query fails, returns nothing, or is refused, the item is `unavailable` —
+never silently zero. Mount types that indicate a host-shared folder inside a
+VM or container (`fakeowner`, `virtiofs`, …) add an explicit limitation, because
+their usage figure describes the host's disk, not the folder.
+
+**Hypotheses.** The model proposes up to four competing explanations and cites
+evidence ids. Code (`agent-engine/app/hypotheses.py`) then:
+
+- drops citations to evidence that does not exist;
+- ignores supporting citations whose signal is not abnormal (a "disk filling up"
+  hypothesis cannot be supported by a `normal` disk reading);
+- derives a label — `high`, `medium`, `low` or `unsupported` — and a 0–1
+  estimate from the signals of the cited evidence.
+
+The estimate ranks hypotheses. It is **a heuristic, not a calibrated
+probability**, and is labelled as such everywhere it is shown.
+
+**Diagnosis.** The final text must cite `[E#]` for each factual claim, must say
+"no cause could be established" when every hypothesis is unsupported, must not
+invent causes, growth rates or configuration problems, and ends with a
+"Not measured" list built from the limitations. The prompt enforces this; the
+parts that matter for trust (observations, citation validity, confidence) are
+computed by code and covered by tests (`agent-engine/tests/`).
 
 ---
 
 ## 4. Service 3 — Frontend (React)
 
-React + Vite (SPA behind auth — SSR buys little here; switch to Next only if you
-later want marketing pages or RSC). TypeScript, Tailwind, shadcn/ui.
+React + Vite single-page app behind auth. TypeScript, Tailwind CSS, TanStack
+Query, React Router.
 
 ### 4.1 Screens
 
 - **Dashboard** — connected servers with health rollup (healthy / warning /
   critical), recent incidents.
-- **AI Chat / Investigation** — the core surface. Streams the reasoning trace
-  live: which sub-agent is running, which tools were called, the diagnosis, and
-  any proposed action inline.
+- **AI Chat / Investigation** — the core surface. Streams the trace live: which
+  node is running, which tools were called, each **evidence card** (source,
+  query, observation, signal), the **ranked hypotheses** with their citations and
+  a "Not measured" list, the diagnosis, and any proposed action inline.
 - **Metrics Explorer** — charts (CPU/RAM/disk/load) via the backend PromQL
   proxy, plus a LogQL pane. Grafana is available as an opt-in extra
   (`npm run grafana`, :3001) for everything this view does not cover.
@@ -457,7 +495,7 @@ later want marketing pages or RSC). TypeScript, Tailwind, shadcn/ui.
 - Investigation stream consumed via `fetch` + `ReadableStream` and reduced into
   a per-run timeline component. Not `EventSource`: it cannot set an
   `Authorization` header, and the stream is bearer-authenticated.
-- Live server health via the same SSE channel or short polling for MVP.
+- Server health is read by polling; there is no push channel for it yet.
 
 ---
 

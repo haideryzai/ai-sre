@@ -15,7 +15,7 @@ export interface AuditEntry {
   metadata?: Record<string, unknown>;
 }
 
-/** Append-only audit write. Never updated or deleted (README §7.3). */
+/** Append-only audit write. Never updated or deleted (docs/ARCHITECTURE.md §7.3). */
 export async function writeAudit(entry: AuditEntry, executor: Executor = db): Promise<void> {
   await executor
     .insertInto('audit_logs')

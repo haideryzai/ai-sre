@@ -1,6 +1,6 @@
 # Remote Agent (`aiops-agent`)
 
-A single static Go binary installed on each monitored server (README §5). It:
+A single static Go binary installed on each monitored server (docs/ARCHITECTURE.md §5). It:
 
 - exposes node metrics for Prometheus to scrape (`/metrics`, default `:9101`)
 - ships configured log files to Loki
@@ -25,7 +25,7 @@ This build ships the Phase-1 read-only actions:
 
 Mutating actions (`restart_nginx`, `kill_process`, …) are Phase 3. They will
 land here only behind the backend's proposal → policy → human-approval path
-(root README §7.4).
+(docs/ARCHITECTURE.md §7.4).
 
 ## Build & run
 

@@ -1,4 +1,4 @@
-# Remote Agent, in-cluster (README §9, phase 5).
+# Remote Agent, in-cluster (docs/ARCHITECTURE.md §9, phase 5).
 #
 # One DaemonSet pod per node gives node-level metrics and logs; the same pod
 # also serves the Kubernetes actions, scoped by the RBAC below. Grant only the

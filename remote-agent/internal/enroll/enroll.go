@@ -1,6 +1,6 @@
 // Package enroll exchanges a one-time enrollment token for durable client
 // credentials, and those credentials for short-lived scoped agent JWTs
-// (README §5.2).
+// (docs/ARCHITECTURE.md §5.2).
 package enroll
 
 import (

@@ -45,7 +45,7 @@ export async function countOpen(orgId: string): Promise<number> {
 }
 
 /**
- * Incident detail, joined to the investigation that produced it (README §4.1:
+ * Incident detail, joined to the investigation that produced it (docs/ARCHITECTURE.md §4.1:
  * "linked to the investigation that produced it") plus any proposals that came
  * out of that investigation.
  */

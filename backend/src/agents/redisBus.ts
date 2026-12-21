@@ -5,7 +5,7 @@ import { logger } from '../config/logger.js';
 import { HttpError } from '../lib/errors.js';
 
 /**
- * Multi-instance command routing (README §2.5, phase 4).
+ * Multi-instance command routing (docs/ARCHITECTURE.md §2.5, phase 4).
  *
  * A Remote Agent holds exactly one outbound WebSocket, to exactly one backend
  * instance. Any instance may need to run a command on it. Redis carries two

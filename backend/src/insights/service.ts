@@ -3,7 +3,7 @@ import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 
 /**
- * Cost / capacity insights (README §9, phase 5). Deliberately a read-model over
+ * Cost / capacity insights (docs/ARCHITECTURE.md §9, phase 5). Deliberately a read-model over
  * Prometheus rather than a new store: the data is already being scraped, and
  * the only thing missing is the arithmetic that turns utilisation into a
  * headroom verdict.

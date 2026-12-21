@@ -10,7 +10,7 @@ const actorTone: Record<string, string> = {
   system: 'text-emerald-600',
 };
 
-/** Read-only by construction: the log is append-only (README §7.3), so this
+/** Read-only by construction: the log is append-only (docs/ARCHITECTURE.md §7.3), so this
  *  screen filters and reads, and offers nothing that could edit a row. */
 export default function Audit() {
   const [action, setAction] = useState('');

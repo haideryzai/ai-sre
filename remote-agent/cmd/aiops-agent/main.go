@@ -1,4 +1,4 @@
-// Command aiops-agent is the Remote Agent daemon (README §5): it enrolls once,
+// Command aiops-agent is the Remote Agent daemon (docs/ARCHITECTURE.md §5): it enrolls once,
 // exposes node metrics for Prometheus, ships logs to Loki, and holds an
 // outbound WebSocket to the backend that carries structured, allowlisted
 // commands only.

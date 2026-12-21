@@ -3,7 +3,7 @@ import type { Role } from '@aiops/shared';
 /**
  * Route-level permissions (coarse). Action-level authorization (can role X
  * approve action Y) is evaluated separately via action_policies — see
- * policies/service.ts. Keep these two concerns distinct (README §7.1).
+ * policies/service.ts. Keep these two concerns distinct (docs/ARCHITECTURE.md §7.1).
  */
 export type Permission =
   | 'servers:read'

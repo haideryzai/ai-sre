@@ -1,5 +1,5 @@
 // Package metrics exposes node metrics in Prometheus text format for scraping
-// (README §5.1). Metric names follow node_exporter conventions so existing
+// (docs/ARCHITECTURE.md §5.1). Metric names follow node_exporter conventions so existing
 // PromQL and Grafana panels work unchanged.
 //
 // Every series carries a server_id label: the Agent Engine scopes its queries

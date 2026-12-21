@@ -28,7 +28,7 @@ const dispatchSchema = z.object({
 /**
  * Active-tool dispatch for the Agent Engine. Structurally read-only: mutating
  * tools are rejected here — they can only flow through the proposal + approval
- * path (README §3.3). This is enforced in code, not by prompt.
+ * path (docs/ARCHITECTURE.md §3.3). This is enforced in code, not by prompt.
  */
 internalRouter.post(
   '/internal/tools/dispatch',
